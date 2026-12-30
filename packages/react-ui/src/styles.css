@@ -42,3 +42,47 @@
   cursor: inherit;
   border-radius: inherit;
 }
+
+.kit-dialog-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(10 18 20 / 35%);
+}
+.kit-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 51;
+  width: min(calc(100vw - 32px), 360px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 16%);
+  overflow-wrap: anywhere;
+}
+.kit-dialog > h2 { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.kit-dialog > p, .kit-dialog > [role="alert"] {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.kit-dialog > [role="alert"] { color: var(--destructive); }
+.kit-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.kit-dialog [data-variant="destructive"] {
+  background: var(--destructive);
+  color: var(--destructive-foreground, light-dark(#fff, #3c1015));
+}
+.kit-dialog [data-variant="destructive"]:hover { filter: brightness(.94); }
