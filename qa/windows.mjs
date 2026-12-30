@@ -24,13 +24,17 @@ export function ps(script) {
 
 // Use an isolated WebView2 directory and an ephemeral loopback port per process.
 // Never attach to an existing app, a user's browser or a production identifier.
-export async function launch(executable, identifier, workspace) {
+export async function launch(executable, identifier, workspace, profile) {
   assert.equal(process.platform, "win32")
   assert.match(identifier, /^dev\.kit\.(check|qa)\.[a-z\d.-]+$/)
   const exe = resolve(executable)
   const bin = await readFile(exe)
   assert(bin.includes(Buffer.from(identifier)) || bin.includes(Buffer.from(identifier, "utf16le")),
     "Build the isolated QA identifier first")
+  if (profile !== undefined) {
+    assert.match(profile, /^kit-qa-[a-z0-9-]+$/)
+    assert(bin.includes(Buffer.from(profile)), "Build the requested QA profile first")
+  }
   const portProbe = createServer().listen(0, "127.0.0.1")
   await once(portProbe, "listening")
   const { port } = portProbe.address()
@@ -80,8 +84,22 @@ export async function launch(executable, identifier, workspace) {
       }
     })
     const main = await find("main")
-    function closeMain() {
+    function closeMain(handle) {
       assert(alive())
+      if (handle !== undefined) {
+        // A minimized host's single-instance helper can become MainWindowHandle.
+        assert.match(handle, /^[1-9]\d*$/)
+        assert.equal(ps(`Add-Type -Name Win -Namespace QA -MemberDefinition '
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint process);
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern bool PostMessage(System.IntPtr hwnd, int msg, System.IntPtr wp, System.IntPtr lp);'
+          [uint32]$owner = 0
+          [void][QA.Win]::GetWindowThreadProcessId([IntPtr]${handle}, [ref]$owner)
+          if ($owner -ne ${child.pid}) { throw 'Unexpected HWND owner' }
+          [QA.Win]::PostMessage([IntPtr]${handle}, 16, [IntPtr]::Zero, [IntPtr]::Zero)`), "True")
+        return
+      }
       assert.equal(ps("(Get-Process -Id " + child.pid + ").CloseMainWindow()"), "True")
     }
     function resizeMain(width, height) {
