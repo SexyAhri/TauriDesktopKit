@@ -43,8 +43,10 @@ impl Drop for Expiry {
 }
 
 /// Optional, bounded reuse for one secondary window. Keep one instance per
-/// label. The host decides whether to intercept closing, hides the window and
-/// stops its activities. Call `cancel` before revealing or replacing it.
+/// label. The host decides whether to intercept closing and stops its work.
+/// Pair [`Self::park`] with [`Self::resume`] for a normal tool window, or
+/// [`Self::release_after`] with [`Self::cancel`] when another controller
+/// manages both the window and its webview.
 ///
 /// This does not suspend a webview, authorize closing an editor, or own its
 /// contents. Never defer destruction of a window that must close immediately.
@@ -54,6 +56,31 @@ pub struct IdleWindow {
 }
 
 impl IdleWindow {
+    /// Hide both the native window and its webview before scheduling release.
+    /// On Windows, hiding only the parent leaves WebView2 reporting the page
+    /// as visible. If hiding fails, fall back to the host's normal close path.
+    pub fn park<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        grace: Duration,
+    ) -> tauri::Result<()> {
+        window.hide()?;
+        window.as_ref().hide()?;
+        self.release_after(window, grace);
+        Ok(())
+    }
+
+    /// Re-enable the parked contents without revealing or focusing the parent.
+    /// Returns false if the window is already active. The caller must still
+    /// reveal the parent, or destroy it if the operation failed.
+    pub fn resume<R: Runtime>(&self, window: &WebviewWindow<R>) -> tauri::Result<bool> {
+        if !self.cancel() && window.is_visible()? {
+            return Ok(false);
+        }
+        window.as_ref().show()?;
+        Ok(true)
+    }
+
     /// After the grace period, request destruction on the UI thread only if
     /// the original window is still hidden and the timer was not cancelled.
     pub fn release_after<R: Runtime>(&self, window: &WebviewWindow<R>, grace: Duration) {

@@ -130,7 +130,24 @@ async fn open_logs(app: AppHandle, launcher: State<'_, WindowLauncher>) -> Resul
 
 ### 短时复用
 
-启用 `window-reuse` 时，为每个无草稿的工具窗保存一个 `window::IdleWindow::default()`。宿主先停止业务活动并隐藏窗口，随后调用 `idle.release_after(&window, Duration::from_secs(8))`。再次打开或替换窗口前调用 `idle.cancel()`。计时器在 UI 线程确认窗口仍隐藏且计时仍有效才请求销毁。`pending()` 仅表示存在待处理的回收请求。宿主仍负责处理隐藏失败、主动销毁和应用退出。
+启用 `window-reuse` 时，为每个无草稿的普通工具窗保存一个 `window::IdleWindow::default()`。宿主停止业务后调用 `park`，同时隐藏外窗和 WebView 控件。只隐藏外窗时，WebView2 仍可能认为页面可见。恢复内容用 `resume`，它会取消回收，是否显示外窗、聚焦仍由宿主决定。隐藏或恢复失败时保留直接关闭路径。
+
+~~~rust
+use std::time::Duration;
+use tauri::{Runtime, WebviewWindow};
+use tauri_desktop_kit::window::{self, IdleWindow};
+
+fn park<R: Runtime>(idle: &IdleWindow, logs: &WebviewWindow<R>) -> tauri::Result<()> {
+    idle.park(logs, Duration::from_secs(8))
+}
+
+fn reopen<R: Runtime>(idle: &IdleWindow, logs: &WebviewWindow<R>) -> tauri::Result<()> {
+    idle.resume(logs)?;
+    window::reveal(logs)
+}
+~~~
+
+窗口超时销毁后仍应走首次创建路径。计时器在 UI 线程确认窗口仍隐藏且计时仍有效才请求销毁。`pending()` 仅表示存在待处理的回收请求。使用 `Overlay` 等单独管理外窗和内容的控制器时，先等待 `hide().await`，再用 `release_after` 安排回收。重开前用 `cancel` 取消回收，再调用原控制器的显示接口。非激活浮窗不能用 `reveal`。
 
 控制中心的[记录窗和时钟](../examples/control-center/src/ToolWindow.tsx)只在关闭后保留 8 秒。隐藏期间卸载页面，停止记录与外观订阅和时钟计时，仅保留唤醒监听。时钟还会解除桌面挂载。重开时重新读取最新数据，超时后按新窗口初始化。此策略减少短时间内重复建窗，不保证 WebView2 进程或缓存立即释放。涉及敏感内容或需确认保存的窗口应采用各自的关闭策略。
 
@@ -317,7 +334,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(WebviewWindow<R>, Over
 
 透明背景和鼠标穿透独立。关闭穿透后可单击浮窗，键盘焦点仍留在原工作窗。切到桌面层时保留用户原有的穿透偏好，回到其他层时再应用。
 
-临时隐藏调用 `clock.hide().await`，停止检测并解除桌面挂载。永久关闭还要销毁 WebView。即便隐藏失败也要尝试销毁，参考[时钟管理](../examples/control-center/src-tauri/src/overlay.rs)中的串行操作和配置回退。
+临时隐藏调用 `clock.hide().await`，停止检测，隐藏内容并解除桌面挂载。全屏避让期间继续检测并在恢复显示时重新启用内容。隐藏不会替应用清理定时器、订阅或敏感数据。永久关闭还要销毁 WebView。即便隐藏失败也要尝试销毁，参考[时钟管理](../examples/control-center/src-tauri/src/overlay.rs)中的串行操作和配置回退。
 
 ~~~rust
 use tauri::{Runtime, WebviewWindow};

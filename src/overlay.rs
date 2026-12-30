@@ -201,7 +201,7 @@ async fn drive<R: Runtime>(
             None => None,
         };
         let desired = request.as_ref().map_or(&options, |change| &change.options);
-        let result = refresh(&window, desired.as_ref(), &mut last).await;
+        let result = refresh(&window, desired.as_ref(), &mut last, request.is_some()).await;
         let status = match result {
             Ok(status) => status,
             Err(reason) => {
@@ -234,6 +234,7 @@ async fn refresh<R: Runtime>(
     window: &WebviewWindow<R>,
     options: Option<&Options>,
     last: &mut Option<Frame>,
+    requested: bool,
 ) -> Result<Status, Error> {
     let mut next = None;
     if let Some(options) = options {
@@ -247,7 +248,12 @@ async fn refresh<R: Runtime>(
             next = Some(frame);
         }
     }
-    if *last != next || next.is_some_and(|f| f.layer == Layer::Desktop) {
+    // An overlay may start behind a fullscreen application. Hide its WebView
+    // on that first request even though no native frame has been shown yet.
+    if *last != next
+        || (requested && next.is_none())
+        || next.is_some_and(|f| f.layer == Layer::Desktop)
+    {
         apply(window, *last, next).await?;
         *last = next;
     }
@@ -272,17 +278,26 @@ async fn apply<R: Runtime>(
             let result = match next {
                 Some(_) if previous == next && native::desktop_attached(&target) => Ok(()),
                 Some(frame) => {
-                    native::present(&target, frame.rect, frame.layer, frame.pass_through).map_err(
-                        |_| {
-                            if frame.layer == Layer::Desktop {
-                                Error::Desktop
-                            } else {
-                                Error::Window
-                            }
-                        },
-                    )
+                    let content = if previous.is_none() {
+                        target.as_ref().show().map_err(|_| Error::Window)
+                    } else {
+                        Ok(())
+                    };
+                    content.and_then(|()| {
+                        native::present(&target, frame.rect, frame.layer, frame.pass_through)
+                            .map_err(|_| {
+                                if frame.layer == Layer::Desktop {
+                                    Error::Desktop
+                                } else {
+                                    Error::Window
+                                }
+                            })
+                    })
                 }
-                None => native::hide(&target).map_err(|_| Error::Window),
+                None => {
+                    let hidden = native::hide(&target).map_err(|_| Error::Window);
+                    hidden.and(target.as_ref().hide().map_err(|_| Error::Window))
+                }
             };
             let _ = sender.send(result);
         })
