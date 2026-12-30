@@ -21,6 +21,12 @@ if ($version -cnotmatch '^\d+\.\d+\.\d+$' -or ($Tag -and $Tag -cne "v$version"))
     throw "Unexpected installer version $version for $Tag."
 }
 $prefix = "DesktopKit-v$version-windows-x64"
+foreach ($name in "create-tauri-desktop-kit-$version.tgz", "TauriDesktopKit-v$version-vendor.zip") {
+    $hash = (Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ((Get-Content -LiteralPath $checksums) -cnotcontains "$hash  $name") {
+        throw "Expected the matching verified $name."
+    }
+}
 $exe = Join-Path $dir "$prefix.exe"
 $installer = Join-Path $dir "$prefix-setup.exe"
 $signature = "$installer.sig"
@@ -49,14 +55,34 @@ if ($UpdateRepository) {
 }
 $previousConfig = $env:TAURI_CONFIG
 $previousTarget = $env:CARGO_TARGET_DIR
+$previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
+# Panic locations in dependencies can contain the developer's full home path.
+# Keep crate/file/line detail while making the prefixes portable. Encoded flags
+# also work for directories containing spaces.
+$separator = [char]31
+$flags = @()
+if ($previousFlags) { $flags += $previousFlags }
+elseif ($env:RUSTFLAGS) { $flags += $env:RUSTFLAGS.Trim() -split '\s+' }
+$paths = [ordered]@{
+    profile = [IO.Path]::GetFullPath($env:USERPROFILE)
+    cargo = if ($env:CARGO_HOME) { [IO.Path]::GetFullPath($env:CARGO_HOME) } else { Join-Path $env:USERPROFILE '.cargo' }
+    kit = $root
+    build = $target
+}
+$remaps = foreach ($entry in $paths.GetEnumerator()) {
+    "--remap-path-prefix=$($entry.Value)=/$($entry.Key)"
+    "--remap-path-prefix=$($entry.Value.Replace('\', '/'))=/$($entry.Key)"
+}
 Push-Location "$root/examples/control-center"
 try {
     $env:TAURI_CONFIG = $null
     $env:CARGO_TARGET_DIR = $target
+    $env:CARGO_ENCODED_RUSTFLAGS = (@($flags) + $remaps) -join $separator
     node .\node_modules\@tauri-apps\cli\tauri.js @arguments '--' '--locked'
 } finally {
     $env:TAURI_CONFIG = $previousConfig
     $env:CARGO_TARGET_DIR = $previousTarget
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
     Pop-Location
 }
 $source = Join-Path $target 'release/desktop-kit-demo.exe'
@@ -79,11 +105,22 @@ foreach ($file in $source, $bundle) {
     } finally { $stream.Dispose() }
 }
 if ((Get-Item -LiteralPath $source).VersionInfo.ProductVersion -cne $version) { throw 'Application version mismatch.' }
+$bytes = [IO.File]::ReadAllBytes($source)
+$binary = [Text.Encoding]::UTF8.GetString($bytes)
+if (!$binary.Contains($manifest.identifier)) { throw 'Missing production application identifier.' }
+foreach ($value in @('dev.kit.qa.', 'kit-qa-', 'dev.kit.check.') + @($paths.Values)) {
+    foreach ($form in $value, $value.Replace('\', '/')) {
+        if ($binary.Contains($form, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Release executable contains a QA identifier or absolute build path.'
+        }
+    }
+}
 if ($UpdateRepository) {
-    $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($source))
     foreach ($value in $config.plugins.updater.endpoints[0], $config.plugins.updater.pubkey) {
         if (!$binary.Contains($value)) { throw 'The configured updater was not embedded in this build.' }
     }
+} elseif ($binary.Contains('/releases/latest/download/latest.json')) {
+    throw 'The standalone build must not include a release update source.'
 }
 Copy-Item -LiteralPath $source -Destination $exe
 Copy-Item -LiteralPath $bundle -Destination $installer
