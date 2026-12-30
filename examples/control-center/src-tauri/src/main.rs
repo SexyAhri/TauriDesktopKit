@@ -270,6 +270,8 @@ fn main() {
             text::set_text_drop_enabled,
             text::take_text_drop,
             windows::open_log_window,
+            windows::list_displays,
+            windows::move_to_display,
             windows::close_current_window,
             windows::window_appearance,
             windows::apply_material,

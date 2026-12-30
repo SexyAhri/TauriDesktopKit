@@ -1,7 +1,7 @@
 use super::{Events, Preferences, Settings, Theme, TRAY};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Manager, State, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Monitor, State, WebviewWindow, Window, WindowEvent};
 use tauri_desktop_kit::{
     diagnostics::Level,
     errors::CommandError,
@@ -75,6 +75,84 @@ pub fn flush(app: &AppHandle) {
                 "未能保存窗口布局，请检查配置目录的写入权限。",
             );
         }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Display {
+    id: String,
+    current: bool,
+    width: u32,
+    height: u32,
+}
+
+fn display_id(screen: &Monitor) -> String {
+    let pos = screen.position();
+    let size = screen.size();
+    format!(
+        "{}:{}:{}:{}:{}:{}",
+        screen.name().map(String::as_str).unwrap_or_default(),
+        pos.x,
+        pos.y,
+        size.width,
+        size.height,
+        screen.scale_factor()
+    )
+}
+
+fn display_error() -> CommandError {
+    CommandError::new("window.display", "显示器状态已变化，请重新选择。")
+}
+
+#[tauri::command]
+pub fn list_displays(
+    window: WebviewWindow,
+    windows: State<'_, Windows>,
+) -> Result<Vec<Display>, CommandError> {
+    if windows.layouts.is_none() {
+        return Ok(Vec::new());
+    }
+    let current = window
+        .current_monitor()
+        .map_err(|_| display_error())?
+        .as_ref()
+        .map(display_id);
+    Ok(window
+        .available_monitors()
+        .map_err(|_| display_error())?
+        .iter()
+        .map(|screen| {
+            let id = display_id(screen);
+            Display {
+                current: current.as_ref() == Some(&id),
+                id,
+                width: screen.size().width,
+                height: screen.size().height,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn move_to_display(
+    window: WebviewWindow,
+    windows: State<'_, Windows>,
+    id: String,
+) -> Result<(), CommandError> {
+    let target = window
+        .available_monitors()
+        .map_err(|_| display_error())?
+        .into_iter()
+        .find(|screen| display_id(screen) == id)
+        .ok_or_else(display_error)?;
+    let layouts = windows.layouts.as_ref().ok_or_else(display_error)?;
+    if layouts
+        .move_to_monitor(&window, &target, 16)
+        .map_err(|_| display_error())?
+    {
+        Ok(())
+    } else {
+        Err(display_error())
     }
 }
 

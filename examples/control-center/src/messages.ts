@@ -338,4 +338,7 @@ export const english: Record<string, string> = {
   "高对比度模式下使用实色。": "High contrast uses a solid background.",
   "系统透明效果已关闭，已使用实色。": "Transparency is turned off in Windows. Using a solid color.",
   "无法应用系统背景，已使用实色。": "The backdrop is unavailable. Using a solid color.",
+  "移至显示器": "Move to display",
+  "选择显示器": "Choose a display",
+  "显示器状态已变化，请重新选择。": "The display setup has changed. Choose a display again.",
 }

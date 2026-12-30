@@ -13,6 +13,7 @@ import {
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
 import { describe } from "./errors"
 import { Vista } from "./Vista"
+import { DisplayPicker } from "./DisplayPicker"
 import { materials, useMaterial, type Material } from "./useMaterial"
 import { feedback, useMessages, type Language } from "./language"
 
@@ -291,6 +292,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
           </div>
           {windows && fallback && <div className="material-notice" role="status" id="material-notice">{t(fallback)}</div>}
           <h2 className="setting-divider"><AppWindow aria-hidden="true" />{t(windows ? "窗口与启动" : "窗口")}</h2>
+          <DisplayPicker disabled={disabled} />
           <div className="setting-row">
             <label htmlFor="close-to-tray" className="setting-label"><PanelBottomClose aria-hidden="true" />{t("关闭时收起到托盘")}</label>
             <Switch name="closeToTray" id="close-to-tray" disabled={disabled}
