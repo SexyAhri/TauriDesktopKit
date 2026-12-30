@@ -110,6 +110,12 @@ async fn open_logs(app: AppHandle, launcher: State<'_, WindowLauncher>) -> Resul
 
 每个标签保留一个 [`WindowLauncher`](../src/window.rs)。多窗口可把实例组合到一个结构体里统一注册，见[窗口策略](../examples/control-center/src-tauri/src/windows.rs)。同一实例串行处理请求，已有窗口只会显示、从最小化恢复并请求焦点。新窗初始化失败时启动器尝试销毁它。Windows 下从异步命令或后台任务创建 WebView2，避免在同步菜单或窗口回调中阻塞主线程。
 
+### 短时复用
+
+启用 `window-reuse` 时，为每个无草稿的工具窗保存一个 `window::IdleWindow::default()`。宿主先停止业务活动并隐藏窗口，随后调用 `idle.release_after(&window, Duration::from_secs(8))`。再次打开或替换窗口前调用 `idle.cancel()`。计时器在 UI 线程确认窗口仍隐藏且计时仍有效才请求销毁。`pending()` 仅表示存在待处理的回收请求。宿主仍负责处理隐藏失败、主动销毁和应用退出。
+
+控制中心的[记录窗和时钟](../examples/control-center/src/ToolWindow.tsx)只在关闭后保留 8 秒。隐藏期间卸载页面，停止记录与外观订阅和时钟计时，仅保留唤醒监听。时钟还会解除桌面挂载。重开时重新读取最新数据，超时后按新窗口初始化。此策略减少短时间内重复建窗，不保证 WebView2 进程或缓存立即释放。涉及敏感内容或需确认保存的窗口应采用各自的关闭策略。
+
 ### 唤起与关闭
 
 - 需要单实例时，用 [`instance::builder`](../src/instance.rs) 在其他插件之前注册官方插件。再次启动的参数与来源目录由宿主处理。用户明确要返回工作窗时，调用 `window::reveal(&main)`。
@@ -145,6 +151,7 @@ function Total({ count }: { count: number }) {
 | [`react-ui`](../packages/react-ui/src/index.ts) | 复用按钮、选项组、开关和标签等控件，保留应用布局 |
 | [`react-shell`](../packages/react-shell/src/index.ts) | 组合 `Titlebar`、`DesktopShell` 和 `ActionBar`，同时安装 `react-ui` 与 `react-window` |
 | [`theme`](../packages/theme/src/index.ts) | 使用主题和密度变量。无 Tailwind 时可直接导入 `@tauri-desktop-kit/theme/styles.css` |
+| [`i18n`](../packages/i18n/src/index.ts) | 翻译和地区格式化。React 项目还可从 `@tauri-desktop-kit/i18n/react` 导入 Hook |
 
 ### 安装与样式
 
@@ -152,10 +159,10 @@ function Total({ count }: { count: number }) {
 
 ~~~powershell
 npm.cmd install "@tauri-apps/api@^2.13.0" "radix-ui@^1.8.1" "lucide-react@^1.59.0" "cn@^0.5.2" "class-variance-authority@^0.7.1" "shadcn@^4.12.0" "tw-animate-css@^1.4.0"
-npm.cmd install ./vendor/packages/react-ui ./vendor/packages/react-window ./vendor/packages/react-shell ./vendor/packages/theme
+npm.cmd install ./vendor/packages/react-ui ./vendor/packages/react-window ./vendor/packages/react-shell ./vendor/packages/theme ./vendor/packages/i18n
 ~~~
 
-四个包直接导出源码。在 [TypeScript](../examples/control-center/tsconfig.json) 的 `compilerOptions` 和 [Vite](../examples/control-center/vite.config.ts) 的 `resolve` 中设置 `preserveSymlinks: true`，让链接包使用应用自己的依赖。TypeScript 使用 `moduleResolution: "bundler"` 与 `jsx: "react-jsx"`。控制中心的[日志列表](../examples/control-center/src/Logs.tsx)另用 `@shadcn/react ^0.2.0` 的 `MessageScroller`。
+五个包直接导出源码。在 [TypeScript](../examples/control-center/tsconfig.json) 的 `compilerOptions` 和 [Vite](../examples/control-center/vite.config.ts) 的 `resolve` 中设置 `preserveSymlinks: true`，让链接包使用应用自己的依赖。TypeScript 使用 `moduleResolution: "bundler"` 与 `jsx: "react-jsx"`。控制中心的[日志列表](../examples/control-center/src/Logs.tsx)另用 `@shadcn/react ^0.2.0` 的 `MessageScroller`。
 
 在入口文件导入 `src/index.css`，把需要的规则合入该样式文件。Tailwind 默认忽略 `node_modules`，两个包的 `@source` 路径相对于样式文件解析。
 
@@ -221,6 +228,7 @@ export function Notes() {
 ~~~
 
 - 每个 WebView 使用一套外壳。每页 `id` 唯一且稳定，宿主控制 `value`。默认切页会卸载旧页面，需保持表单或后台操作时开启 `keepMounted`。末尾页面组可用 `position: "end"` 在宽窗底部对齐。
+- 同时指定 `keepMounted: true, mountOnEnter: true`，直到首次访问才挂载，之后保留状态。配合 `React.lazy` 可延后下载代码。隐藏不会自动停止组件的 effect。声音采集等需要随离开而停止的页面应保持默认卸载，或由宿主主动暂停。
 - 将 `renderTitlebar` 收到的侧栏按钮放进标题区。宽度不超过 560px 时自动切换横向标签，并隐藏侧栏按钮。宽窗用 Ctrl+Shift+S 切换侧栏，快捷键冲突时传 `sidebarShortcut={false}`。用 `defaultSidebarOpen` 设定初始状态，`sidebarLabels` 和标题栏的 `labels` 可自定义文案。
 - 固定底栏时让编辑区单独滚动，使用 `flex: 1`、`min-height: 0` 与 `overflow: auto`。将 `ActionBar` 放在滚动区外，左侧操作传给 `leading`，进度或错误传给 `status`，用 `error` 切换错误样式。子节点为右侧按钮。
 
@@ -277,7 +285,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(WebviewWindow<R>, Over
 }
 ~~~
 
-[`builder`](../src/overlay.rs) 创建初始隐藏、透明、不可聚焦的无边框窗口，关闭阴影和任务栏按钮。[钟面页面](../examples/control-center/src/Overlay.tsx)的根节点也需要透明背景。`build` 设置 `on_page_load` 等待首个页面加载完成，超过 10 秒时尝试销毁窗口并返回 `Error::Window`。
+[`builder`](../src/overlay.rs) 创建初始隐藏、透明、不可聚焦的无边框窗口，关闭阴影和任务栏按钮。[钟面页面](../examples/control-center/src/ClockFace.tsx)的根节点也需要透明背景。`build` 设置 `on_page_load` 等待首个页面加载完成，超过 10 秒时尝试销毁窗口并返回 `Error::Window`。
 
 ### 切换层级与关闭
 
@@ -347,9 +355,9 @@ Cargo 特性决定编译哪些能力。宿主在 `generate_handler!` 注册命�
 
 | 窗口 | 应用命令范围 |
 | --- | --- |
-| 主窗和记录窗共享 | 读取运行记录，关闭当前调用窗口 |
+| 主窗和记录窗共享 | 读取运行记录、复制经校验的单条记录、应用当前窗口材质、关闭当前调用窗口 |
 | 仅主窗 `main` | 打开记录窗、收起托盘、管理偏好与[系统和数据服务](SERVICES.md)，通过 `overlay_status` 和 `set_overlay` 控制时钟 |
-| 仅记录窗 `logs` | 读取已保存的外观，设置自身置顶 |
-| 时钟 `clock` | 无命令权限，仅用本地页面显示时间和切换秒数 |
+| 记录窗 `logs` 和时钟 `clock` | 读取已保存的外观 `window_appearance` 和自身启用状态 `tool_active`，监听事件。时钟仅有这组权限 |
+| 仅记录窗 `logs` | 设置自身置顶 |
 
 部分核心窗口接口可以接受目标标签。窗口间信任级别不同时，优先像[示例标题栏](../examples/control-center/src/Titlebar.tsx)一样让 Rust 从调用上下文取得窗口并校验标签，避免向前端开放任意建窗、关闭或置顶写入权限。不要把外部网页加入本地窗口能力组。
