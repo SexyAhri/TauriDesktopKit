@@ -13,6 +13,8 @@ pub mod instance;
 pub mod preferences;
 #[cfg(feature = "tray")]
 pub mod tray;
+#[cfg(feature = "updater")]
+pub mod updater;
 pub mod window;
 #[cfg(feature = "window-state")]
 pub mod window_state;

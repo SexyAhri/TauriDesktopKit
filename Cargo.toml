@@ -15,10 +15,14 @@ app-info = ["dep:serde"]
 autostart = ["dep:windows-registry"]
 errors = ["dep:serde"]
 diagnostics = ["errors", "dep:serde_json"]
+updater = ["dep:tauri-plugin-updater", "dep:reqwest", "dep:tokio", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 tauri = { version = "2.13", default-features = false }
 tauri-plugin-single-instance = { version = "2.5", optional = true }
+tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["native-tls", "system-proxy"], optional = true }
+reqwest = { version = "0.13", default-features = false, optional = true }
+tokio = { version = "1", features = ["sync", "macros"], optional = true }
 serde = { version = "1", optional = true, features = ["derive"] }
 serde_json = { version = "1", optional = true }
 tempfile = { version = "3", optional = true }
