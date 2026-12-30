@@ -1,0 +1,11 @@
+{
+  "name": "@tauri-desktop-kit/react-window",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "peerDependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "react": "^19.0.0"
+  }
+}
