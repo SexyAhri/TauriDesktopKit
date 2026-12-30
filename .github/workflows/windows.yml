@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -51,6 +52,9 @@ jobs:
       - name: Build standalone applications from the archive
         shell: pwsh
         run: ./.github/scripts/check-consumers.ps1 -Distribution "$env:RUNNER_TEMP/distribution" -Destination "$env:RUNNER_TEMP/consumers"
+      - name: Upgrade and restore a v1.1.0 application with the packed CLI
+        shell: pwsh
+        run: node qa/check-migration.mjs "$env:RUNNER_TEMP/distribution" "$env:RUNNER_TEMP/migration"
       - name: Build and inspect Windows x64 application and installer
         shell: pwsh
         env:
