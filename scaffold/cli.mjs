@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util"
 import { createInterface } from "node:readline"
-import { basename } from "node:path"
+import { basename, join } from "node:path"
+import { existsSync } from "node:fs"
 import { available, exportVendor, generate, slug, version } from "./generate.mjs"
 
 const help = `create-tauri-desktop-kit ${version}
@@ -10,6 +11,13 @@ const help = `create-tauri-desktop-kit ${version}
   create-tauri-desktop-kit MyWidget --template widget --features window-state --yes
   create-tauri-desktop-kit KitExport --vendor-only
   create-tauri-desktop-kit --interactive
+  create-tauri-desktop-kit doctor [目录] [--json]
+  create-tauri-desktop-kit version [目录]
+  create-tauri-desktop-kit add events settings --project MyApp
+  create-tauri-desktop-kit remove events --project MyApp
+  create-tauri-desktop-kit diff [目录] [--vendor | --kit 路径 | --git 地址 --tag 标签]
+  create-tauri-desktop-kit upgrade [目录] [--refresh-template] [--dry-run]
+  create-tauri-desktop-kit rollback [目录] [--dry-run]
 
   --vendor-only                仅在新目录或空目录下导出 vendor/ 和版本清单
   --name <my-app>              npm 和 Cargo 包名，默认从目录名推导
@@ -28,6 +36,11 @@ const help = `create-tauri-desktop-kit ${version}
   -y, --yes                    其余选择使用默认值，不询问
   -h, --help                   显示帮助
   -v, --version                显示版本
+  --project <目录>             维护既有项目，默认当前目录
+  --vendor                     切换为随附底座
+  --refresh-template           同步已核对的便签模板，保留应用标识和品牌
+  --dry-run                    预览维护操作
+  --json                       输出可解析的检查或变更列表
 
 默认在项目内保存底座源码，无需同级目录。仅创建文件，不安装依赖。
 可用模块：${available.join(", ")}`
@@ -81,7 +94,8 @@ async function main() {
   const { values: opts, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      ...Object.fromEntries(strings.map(key => [key, { type: "string" }])),
+      ...Object.fromEntries([...strings, "project"].map(key => [key, { type: "string" }])),
+      ...Object.fromEntries(["json", "dry-run", "vendor", "refresh-template"].map(key => [key, { type: "boolean" }])),
       "vendor-only": { type: "boolean" },
       yes: { type: "boolean", short: "y" }, interactive: { type: "boolean", short: "i" },
       help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
@@ -89,6 +103,22 @@ async function main() {
   })
   if (opts.help) return console.log(help)
   if (opts.version) return console.log(version)
+  if (["doctor", "version", "add", "remove", "diff", "upgrade", "rollback"].includes(positionals[0])) {
+    const { formatReport, maintain } = await import("./maintain.mjs")
+    const { projectRoot } = await import("./changes.mjs")
+    const command = positionals.shift()
+    const modules = command === "add" || command === "remove"
+    const path = opts.project ?? ((!modules || opts.features !== undefined ||
+      (positionals.length > 1 && !available.includes(positionals[0]) && existsSync(join(positionals[0], "src-tauri/Cargo.toml"))))
+      ? positionals.shift() : undefined) ?? "."
+    const report = maintain(command, projectRoot(path), opts, positionals)
+    console.log(opts.json ? JSON.stringify(report) : formatReport(report))
+    if (report.errors?.length || report.conflicts?.length) process.exitCode = 2
+    return
+  }
+  for (const key of ["json", "dry-run", "project", "vendor", "refresh-template"]) {
+    if (opts[key] !== undefined) throw new Error("--" + key + " 需要维护子命令。")
+  }
   if (opts.yes && opts.interactive) throw new Error("--yes 和 --interactive 不能同时使用。")
   if (positionals.length > 1) throw new Error("只能指定一个项目目录。")
   let [directory] = positionals
@@ -108,6 +138,7 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error("创建失败：" + error.message)
+  if (process.argv.includes("--json")) console.error(JSON.stringify({ error: error.message }))
+  else console.error("操作失败，" + error.message)
   process.exitCode = 1
 })
