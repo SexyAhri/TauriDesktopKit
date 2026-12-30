@@ -1,0 +1,91 @@
+// Run inside the disposable control-center profile after its restart check.
+import assert from "node:assert/strict"
+import { readFile, readdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+
+export async function checkSettings(qa, target, profile) {
+  const { main } = qa
+  const dir = join(target, profile)
+  const file = join(dir, "preferences.json")
+  const read = () => readFile(file, "utf8")
+  const click = id => main.locator("#" + id).click()
+  const dialog = main.getByRole("alertdialog")
+  const confirm = async () => {
+    await dialog.locator("[data-confirm]").click()
+    await dialog.waitFor({ state: "hidden" })
+  }
+  const ready = theme => main.locator("html[data-theme=" + theme + "] #options:enabled").waitFor()
+  const error = text => main.locator("#status").filter({ hasText: text }).waitFor()
+
+  const legacy = JSON.stringify({ theme: "dark", closeToTray: false, compact: true })
+  await writeFile(file, legacy)
+  await main.reload()
+  await ready("dark")
+  assert.equal(await read(), legacy, "Loading alone must not rewrite old preferences")
+  await click("theme-light")
+  await click("save")
+  await main.locator("#save:disabled").waitFor()
+  await ready("light")
+  const current = await read()
+  const saved = JSON.parse(current)
+  assert.equal(saved.$kitVersion, 3)
+  assert.equal(saved.data.compact, true)
+  assert.equal(saved.data.material, "solid")
+  assert.equal(saved.data.reduceMotion, false)
+  assert.equal(await readFile(file + ".bak", "utf8"), legacy)
+
+  await click("theme-dark")
+  const external = JSON.stringify({ ...saved, data: { ...saved.data, compact: false } })
+  await writeFile(file, external)
+  await click("save")
+  await main.locator("#reload-settings").waitFor()
+  assert.equal(await read(), external)
+  await click("reload-settings")
+  await dialog.waitFor()
+  await main.keyboard.press("Escape")
+  await dialog.waitFor({ state: "hidden" })
+  await ready("dark")
+  await click("reload-settings")
+  await confirm()
+  await ready("light")
+  await main.locator("#save:disabled").waitFor()
+  assert.equal(await read(), external)
+
+  // Editing the backup between preview and confirmation invalidates the preview.
+  await click("preview-backup")
+  await dialog.locator(".backup-summary").waitFor()
+  await writeFile(file + ".bak", current)
+  await confirm()
+  await error(/配置或备份已变化|Settings or backup changed/)
+  assert.equal(await read(), external)
+  assert.equal(await readFile(file + ".bak", "utf8"), current)
+
+  const damaged = "{invalid"
+  await writeFile(file, damaged)
+  await main.reload()
+  await error(/设置文件格式不正确|Invalid settings file/)
+  assert(await main.locator("#theme-dark").isDisabled())
+  await click("preview-backup")
+  await dialog.filter({ hasText: /当前文件已损坏|damaged file/ }).waitFor()
+  await qa.screenshot(main, "settings-recovery")
+  await confirm()
+  await ready("light")
+  assert.equal(await read(), current)
+  const copies = (await readdir(dir)).filter(name => /^damaged-.*\.json$/.test(name))
+  assert.equal(copies.length, 1)
+  assert.equal(await readFile(join(dir, copies[0]), "utf8"), damaged)
+
+  const newer = JSON.stringify({ $kitVersion: saved.$kitVersion + 1, data: { future: true } })
+  await writeFile(file, newer)
+  await main.reload()
+  await error(/设置来自更新版本|require a newer app/)
+  await click("preview-backup")
+  await main.locator("#preview-backup:enabled").waitFor()
+  assert.equal(await dialog.count(), 0)
+  assert(await main.locator("#theme-dark").isDisabled())
+  assert.equal(await read(), newer)
+  await writeFile(file, current)
+  await click("save")
+  await ready("light")
+  console.log("Legacy preferences, external edits, stale preview, damaged recovery and newer-version protection passed")
+}

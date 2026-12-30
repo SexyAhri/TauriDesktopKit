@@ -5,6 +5,7 @@ import { existsSync } from "node:fs"
 import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
 import { launch, until } from "./windows.mjs"
+import { checkSettings } from "./settings.mjs"
 
 const target = resolve(process.env.CARGO_TARGET_DIR || "target", "debug")
 const results = resolve(process.argv[2] || join(target, "qa"))
@@ -254,6 +255,7 @@ try {
   await restarted.main.locator("#options:enabled").waitFor()
   await restarted.main.locator("#nav-downloads").click()
   await restarted.main.locator("li[data-repo='example/slow'][data-state=interrupted]").waitFor()
+  await checkSettings(restarted, target, profile)
   restarted.closeMain()
   await restarted.exited()
   assert.deepEqual(restarted.issues, [])
