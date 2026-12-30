@@ -84,12 +84,18 @@ export async function launch(executable, identifier, workspace, profile) {
       }
     })
     const main = await find("main")
-    function closeMain(handle) {
+    let primary
+    function mainHandle() {
       assert(alive())
-      if (handle !== undefined) {
-        // A minimized host's single-instance helper can become MainWindowHandle.
-        assert.match(handle, /^[1-9]\d*$/)
-        assert.equal(ps(`Add-Type -Name Win -Namespace QA -MemberDefinition '
+      primary ??= ps("(Get-Process -Id " + child.pid + ").MainWindowHandle")
+      assert.match(primary, /^[1-9]\d*$/)
+      return primary
+    }
+    function closeMain(handle = mainHandle()) {
+      assert(alive())
+      // A minimized host's single-instance helper can become MainWindowHandle.
+      assert.match(handle, /^[1-9]\d*$/)
+      assert.equal(ps(`Add-Type -Name Win -Namespace QA -MemberDefinition '
           [System.Runtime.InteropServices.DllImport("user32.dll")]
           public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint process);
           [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -98,11 +104,9 @@ export async function launch(executable, identifier, workspace, profile) {
           [void][QA.Win]::GetWindowThreadProcessId([IntPtr]${handle}, [ref]$owner)
           if ($owner -ne ${child.pid}) { throw 'Unexpected HWND owner' }
           [QA.Win]::PostMessage([IntPtr]${handle}, 16, [IntPtr]::Zero, [IntPtr]::Zero)`), "True")
-        return
-      }
-      assert.equal(ps("(Get-Process -Id " + child.pid + ").CloseMainWindow()"), "True")
     }
-    function resizeMain(width, height) {
+    function resizeMain(width, height, handle = mainHandle()) {
+      assert.match(handle, /^[1-9]\d*$/)
       assert(alive() && Number.isSafeInteger(width) && Number.isSafeInteger(height))
       assert(width >= 320 && height >= 300 && width <= 1600 && height <= 1100)
       const result = ps(`Add-Type -Name Win -Namespace QA -MemberDefinition '
@@ -111,9 +115,14 @@ export async function launch(executable, identifier, workspace, profile) {
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr ctx);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint process);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
         public static extern uint GetDpiForWindow(System.IntPtr hwnd);'
         [void][QA.Win]::SetThreadDpiAwarenessContext([IntPtr](-4))
-        $window = (Get-Process -Id ${child.pid}).MainWindowHandle
+        $window = [IntPtr]${handle}
+        [uint32]$owner = 0
+        [void][QA.Win]::GetWindowThreadProcessId($window, [ref]$owner)
+        if ($owner -ne ${child.pid}) { throw 'Unexpected HWND owner' }
         $scale = [QA.Win]::GetDpiForWindow($window) / 96.0
         [QA.Win]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, ($scale * ${width}), ($scale * ${height}), 22)`)
       assert.equal(result, "True")
@@ -127,7 +136,7 @@ export async function launch(executable, identifier, workspace, profile) {
         await session.detach()
       }
     }
-    return { main, start, child, context, alive, exited, closeMain, resizeMain, find, screenshot, dispose, issues }
+    return { main, start, child, context, alive, exited, mainHandle, closeMain, resizeMain, find, screenshot, dispose, issues }
   } catch (e) {
     await dispose()
     throw e

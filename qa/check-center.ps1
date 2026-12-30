@@ -17,6 +17,7 @@ try {
     npm.cmd run build --prefix examples/control-center
     cargo build --locked -p desktop-kit-demo
     node qa/layout.mjs $Results $profileId
+    node qa/center.mjs $Results $profileId
     Write-Host "QA results in $Results. The isolated profile is in $target/debug/$profileId."
 } finally {
     $env:TAURI_CONFIG = $original
