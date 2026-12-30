@@ -71,7 +71,7 @@ fn upgrade(mut data: Value) -> Result<Value, &'static str> {
     Ok(data)
 }
 
-let file = SettingsFile::<Prefs>::for_app(app, "preferences.json", &[upgrade])?;
+let file = SettingsFile::<Prefs>::for_app(app.handle(), "preferences.json", &[upgrade])?;
 let original = file.load()?;
 let next = file.save(&original, &Prefs { compact: true })?;
 assert!(next.value().compact);

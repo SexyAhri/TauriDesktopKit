@@ -43,6 +43,14 @@ jobs:
         run: ./.github/scripts/check-features.ps1
       - name: Check all targets and features
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build the public API and compile the Rust and React guides
+        shell: pwsh
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo doc --locked --all-features -p tauri-desktop-kit --no-deps
+          node qa/check-guides.mjs
       - name: Test default library
         run: cargo test --locked --no-default-features
       - name: Test workspace

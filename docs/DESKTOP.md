@@ -64,7 +64,25 @@ match WindowState::for_app(app.handle()) {
 
 ### 定向事件
 
-启用 `events` 后，通过 `events::Topic::<Appearance>::new("appearance-changed")?` 建立主题。`topic.send(app, "logs", &appearance)?` 仅面向该标签的 WebView 窗口，缺少窗口会返回错误。发送成功只代表事件已分发。需要回执或权限校验时由宿主使用命令或 Channel。Rust 侧保留 `topic.listen(&main, handler)` 返回的订阅句柄，丢弃或调用 `detach` 即移除。
+启用 `events` 后，通过 `events::Topic::<Appearance>::new("appearance-changed")?` 建立主题。`topic.send(app, "logs", &appearance)?` 仅面向该标签的 WebView 窗口，缺少窗口会返回错误。发送成功只代表事件已分发。需要回执或权限校验时由宿主使用命令或 Channel。Rust 侧保留订阅句柄，丢弃或调用 `unsubscribe()` 即移除。
+
+~~~rust
+use tauri::{Runtime, WebviewWindow};
+use tauri_desktop_kit::events::{Subscription, Topic};
+
+fn watch<R: Runtime>(logs: &WebviewWindow<R>) -> tauri::Result<Subscription<R>> {
+    let topic = Topic::<bool>::new("compact-changed")?;
+    Ok(topic.listen(logs, |payload| {
+        if let Ok(compact) = payload {
+            println!("compact = {compact}");
+        }
+    }))
+}
+
+fn stop<R: Runtime>(subscription: &mut Subscription<R>) {
+    subscription.unsubscribe();
+}
+~~~
 
 前端从 `@tauri-desktop-kit/react-window` 引入 `listenToWindow`，在 effect 中创建订阅、处理 `subscription.ready` 的错误并返回 `subscription.dispose`。先建立监听，再读取首次快照，丢弃晚于新事件的旧快照。仅为需要的标签授权监听及取消监听。参考控制中心的 `useWindowAppearance.ts`。
 
@@ -135,7 +153,7 @@ const resources = {
   "zh-CN": { count: "共 {count} 项" },
   "en-US": { count: "Items {count}" },
 }
-function Total({ count }: { count: number }) {
+export function Total({ count }: { count: number }) {
   const { t, number } = useTranslator(resources, "zh-CN", "system")
   return <output>{t("count", { count: number(count) })}</output>
 }
@@ -302,6 +320,9 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(WebviewWindow<R>, Over
 临时隐藏调用 `clock.hide().await`，停止检测并解除桌面挂载。永久关闭还要销毁 WebView。即便隐藏失败也要尝试销毁，参考[时钟管理](../examples/control-center/src-tauri/src/overlay.rs)中的串行操作和配置回退。
 
 ~~~rust
+use tauri::{Runtime, WebviewWindow};
+use tauri_desktop_kit::overlay::{Error, Overlay};
+
 async fn stop<R: Runtime>(window: WebviewWindow<R>, clock: Overlay) -> Result<(), Error> {
     let hidden = clock.hide().await;
     window.destroy().map_err(|_| Error::Window)?;
