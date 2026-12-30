@@ -6,18 +6,24 @@ import { ps, until } from "./windows.mjs"
 export function processTree(pid) {
   assert(Number.isSafeInteger(pid) && pid > 0)
   const data = ps(`
-    $tree = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId
-    $ids = New-Object 'System.Collections.Generic.HashSet[int]'
-    [void]$ids.Add(${pid})
+    # A process can outlive its parent, whose PID may then be assigned to our
+    # test application. Validate creation order on every edge of the tree.
+    $tree = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate
+    $root = $tree | Where-Object ProcessId -eq ${pid}
+    if (!$root.CreationDate) { throw 'Host exited before sampling' }
+    $born = @{ [int]${pid} = $root.CreationDate }
     do {
-      $count = $ids.Count
+      $count = $born.Count
       foreach ($row in $tree) {
-        if ($ids.Contains($row.ParentProcessId)) { [void]$ids.Add($row.ProcessId) }
+        $parent = $born[[int]$row.ParentProcessId]
+        if ($parent -and $row.CreationDate -ge $parent) {
+          $born[[int]$row.ProcessId] = $row.CreationDate
+        }
       }
-    } while ($ids.Count -gt $count)
-    $data = foreach ($proc in Get-Process -Id ([int[]]$ids) -ErrorAction SilentlyContinue) {
-      if (!$proc.HasExited) {
-        try {
+    } while ($born.Count -gt $count)
+    $data = foreach ($proc in Get-Process -Id ([int[]]$born.Keys) -ErrorAction SilentlyContinue) {
+      try {
+        if (!$proc.HasExited -and [Math]::Abs(($proc.StartTime - $born[$proc.Id]).TotalMilliseconds) -lt 1) {
           [pscustomobject]@{
             pid = $proc.Id
             born = $proc.StartTime.ToFileTimeUtc().ToString()
@@ -27,13 +33,14 @@ export function processTree(pid) {
             threads = $proc.Threads.Count
             cpu = $proc.TotalProcessorTime.TotalMilliseconds
           }
-        } catch { if (!$proc.HasExited) { throw } }
-      }
+        }
+      } catch { if (!$proc.HasExited) { throw } }
     }
     ConvertTo-Json -InputObject @($data) -Compress`)
   const processes = JSON.parse(data)
   const host = processes.find(entry => entry.pid === pid)
   assert(host && processes.length > 1, "Expected the host and its WebView2 processes")
+  assert(processes.every(p => BigInt(p.born) >= BigInt(host.born)), "A stale PID contaminated the sample")
   const total = { count: processes.length }
   for (const key of ["private", "working", "handles", "threads", "cpu"]) {
     total[key] = processes.reduce((sum, item) => sum + item[key], 0)
