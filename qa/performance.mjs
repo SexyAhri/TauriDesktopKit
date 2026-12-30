@@ -9,12 +9,13 @@ import { idleCpu, processTree, waitForExit } from "./resources.mjs"
 
 const folder = resolve(process.argv[2])
 const profile = process.argv[3]
-const [starts, cycles, minutes] = process.argv.slice(4).map(Number)
+const [starts, cycles, minutes, rebuilds = 0] = process.argv.slice(4).map(Number)
 assert.match(profile, /^kit-qa-[a-z0-9-]+$/)
-assert([starts, cycles, minutes].every(Number.isSafeInteger))
+assert([starts, cycles, minutes, rebuilds].every(Number.isSafeInteger))
+assert(rebuilds >= 0 && rebuilds <= 100)
 assert(starts >= 1 && starts <= 20 && cycles >= 2 && cycles <= 200 && minutes >= 0 && minutes <= 1440)
 const exe = join(folder, "desktop-kit-demo.exe")
-const id = "dev.kit.qa.performance"
+const id = rebuilds ? "dev.kit.qa.rebuild" : "dev.kit.qa.performance"
 assert(!existsSync(join(folder, profile)) && !existsSync(join(folder, "webview-" + id)),
   "Choose a new profile and results directory for a fresh start")
 const journal = join(folder, "samples.jsonl")
@@ -64,8 +65,9 @@ async function sample(qa, stage, pids) {
   for (const p of data.processes) pids.set(p.pid, p)
   const values = { stage, at, views: qa.context.pages().length, ...data }
   await record("snapshots", values)
+  const gpu = data.processes.filter(p => p.role === "gpu-process").reduce((sum, p) => sum + p.private, 0)
   console.log(stage, values.views, "views,", round(data.total.private / 1048576),
-    "MiB private,", data.host.handles, "host handles,", data.total.handles, "tree handles")
+    "MiB private,", round(gpu / 1048576), "MiB GPU process,", data.host.handles, "host handles,", data.total.handles, "tree handles")
   return values
 }
 
@@ -157,6 +159,14 @@ async function exercise(qa, pids) {
     await until("idle tools released", () => qa.context.pages().length === 1)
     await idle(qa, pids, "long-idle", 10000)
   }
+  for (let n = 1; n <= rebuilds; n++) {
+    await windows(qa, cycles + Math.floor(minutes / 5) + n, pids)
+    assert(!report.windows.at(-1).reused)
+    await until("expired tool windows " + n, () => qa.context.pages().length === 1)
+    await wait(1500)
+    await sample(qa, "rebuild-" + n, pids)
+  }
+  if (rebuilds) await idle(qa, pids, "rebuild-idle", 30000)
   await main.locator("#close").click()
   const dialog = main.getByRole("alertdialog")
   await dialog.waitFor()

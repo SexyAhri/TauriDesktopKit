@@ -21,11 +21,22 @@ export function processTree(pid) {
         }
       }
     } while ($born.Count -gt $count)
+    # Only classify the processes in this run. Never save command lines.
+    $roles = @{ [int]${pid} = 'host' }
+    $filter = ($born.Keys | ForEach-Object { "ProcessId = $_" }) -join " OR "
+    foreach ($row in Get-CimInstance Win32_Process -Filter $filter -Property ProcessId,CreationDate,Name,CommandLine) {
+      $id = [int]$row.ProcessId
+      if ($born[$id] -ne $row.CreationDate -or $row.Name -ne 'msedgewebview2.exe') { continue }
+      $roles[$id] = if ($row.CommandLine -match ' --type=(gpu-process|renderer|utility|crashpad-handler)\\b') {
+        $Matches[1]
+      } else { 'browser' }
+    }
     $data = foreach ($proc in Get-Process -Id ([int[]]$born.Keys) -ErrorAction SilentlyContinue) {
       try {
         if (!$proc.HasExited -and [Math]::Abs(($proc.StartTime - $born[$proc.Id]).TotalMilliseconds) -lt 1) {
           [pscustomobject]@{
             pid = $proc.Id
+            role = $roles[$proc.Id]
             born = $proc.StartTime.ToFileTimeUtc().ToString()
             private = $proc.PrivateMemorySize64
             working = $proc.WorkingSet64
