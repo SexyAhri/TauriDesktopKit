@@ -1,6 +1,6 @@
 # 创建和分发 TauriDesktopKit 项目
 
-## 是否需要单独下载底座
+## 选择依赖来源
 
 写了 `path = "../../TauriDesktopKit"`，Cargo 构建时就会从应用的 `src-tauri/Cargo.toml` 所在目录出发查找该路径。即使同时给了 `version`，找不到目录也不会自动去别处下载。运行编译好的 Windows 程序只需要正常运行环境和 WebView2，无需这份源码、Rust 或 Node.js。
 
@@ -11,14 +11,14 @@
 | 多项目共用已托管的 Rust 库 | `--git <URL> --rev <提交>` 或 `--tag <标签>` | Cargo 下载并缓存 | 应用内的 `vendor/packages` |
 | 已发布 Rust 库 | `--registry-version <版本>` | Cargo 从默认注册表获取 | 应用内的 `vendor/packages` |
 
-这次提供本地压缩包。脚手架版本为 1.0.0，共享 Rust 库版本为 0.1.0，控制中心仍为 0.9.0。仓库没有配置可安装的远程地址。本地 npm 包标为 private，Rust 清单也关闭了发布。远程选项只生成依赖声明，需自行提供真实可用的来源。Git 或 registry 能省去手动下载，首次编译时 Cargo 仍需要把源码取到构建机。
+本仓库的 npm 包标记为 `private`，Rust 清单设置了 `publish = false`。远程选项只生成依赖声明，需自行提供真实可用的来源。Git 或 registry 能省去手动下载，首次编译时 Cargo 仍需要把源码取到构建机。
 
 ## 从压缩包创建应用
 
-在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。将 `create-tauri-desktop-kit-1.0.0.tgz` 放在准备创建项目的目录，再在该目录打开 PowerShell。
+在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。将 `create-tauri-desktop-kit-1.1.0.tgz` 放在准备创建项目的目录，再在该目录打开 PowerShell。
 
 ~~~powershell
-npx.cmd --yes --package .\create-tauri-desktop-kit-1.0.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
+npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
 Set-Location .\MyApp
 npm.cmd install
 npm.cmd run desktop
@@ -27,7 +27,7 @@ npm.cmd run desktop
 向导方式可逐项选择目录、包名、应用标识、标题、模板、标题栏、开发端口、附加模块和依赖来源。
 
 ~~~powershell
-npx.cmd --yes --package .\create-tauri-desktop-kit-1.0.0.tgz create-tauri-desktop-kit --interactive
+npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit --interactive
 ~~~
 
 如果已经在 TauriDesktopKit 仓库根目录，直接使用内置命令，不用先安装 npm 包。
@@ -57,9 +57,35 @@ npm.cmd run create -- --help
 
 `--window custom` 为默认标题栏，`--window native` 使用系统标题栏。图标和主题可在 `public/mark.svg`、`src-tauri/icons/icon.ico` 和 `src/brand.css` 替换。用 `--features` 追加模块，逗号分隔。`window-state` 会自动接入窗口布局保存，`single-instance` 会接入唤醒逻辑。其他额外模块只开启 Cargo 特性，应用自行选择接口、权限和业务行为。仅选择 `--features tray` 不会改变普通模板的关闭语义，常驻应用请选 `--template tray`。
 
+## 只导出底座
+
+在底座仓库根目录运行下面的命令。已有应用接入和比较新版文件时，都可以先导出到新的临时目录。
+
+~~~powershell
+npm.cmd run create -- ..\KitExport --vendor-only
+~~~
+
+只有本地压缩包时，在 tgz 所在目录运行以下命令。
+
+~~~powershell
+npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit KitExport --vendor-only
+~~~
+
+目标必须是新目录或空目录。`--vendor-only` 不接受应用配置、交互向导或其他依赖来源。命令不会进入已有产品目录改文件，也不会安装第三方依赖。
+
+~~~text
+KitExport/
+  vendor/
+    tauri-desktop-kit/  Rust 库，不依赖控制中心工作区
+    packages/           四个前端共享包
+    versions.json       生成工具及所含组件版本
+~~~
+
+默认创建完整应用时使用同一份 `vendor/`。Git 和注册表模式的版本清单只列随项目保存的前端组件，Rust 来源以 `Cargo.lock` 为准。`--kit` 模式直接使用指定的仓库，没有 `vendor/`。
+
 ## 已有应用移除同级仓库依赖
 
-1. 将独立底座包里的 `vendor/` 放到应用根目录，与 `src-tauri/` 同级。有同名目录先比较文件，保留已有修改。只使用 Rust 的项目可只带上 `vendor/tauri-desktop-kit/`。
+1. 将独立底座包里的 `vendor/` 放到应用根目录，与 `src-tauri/` 同级。有同名目录先比较 `versions.json` 和源码差异，保留已有修改。只使用 Rust 的项目可只带上 `vendor/tauri-desktop-kit/`。
 2. 在 `src-tauri/Cargo.toml` 里把原依赖的 `path` 改为 `"../vendor/tauri-desktop-kit"`，保留现有的 `features` 和版本约束。例如普通应用可以这样写。
 
 ~~~toml
@@ -89,4 +115,4 @@ npm.cmd run create -- ..\LocalApp --kit . --features window-state --yes
 
 ## 维护脚手架
 
-在底座根目录运行 `npm test` 检查命令行、模板和目录保护。执行 `npm pack` 生成本地 tgz。生成器使用 Node.js 内置模块，不需要把控制中心的 node_modules 或构建产物带到其他机器。用新包在空目录生成应用并构建，检查三种模板、窗口权限和版本来源后再交付。
+本机安装 Git 后，在底座根目录运行 `npm test` 检查命令行、模板和目录保护。执行 `npm pack` 生成本地 tgz。生成器使用 Node.js 内置模块，不需要把控制中心的 node_modules 或构建产物带到其他机器。用新包在空目录生成应用并构建，检查三种模板、窗口权限和版本来源后再交付。

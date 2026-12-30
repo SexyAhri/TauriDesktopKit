@@ -2,14 +2,16 @@
 import { parseArgs } from "node:util"
 import { createInterface } from "node:readline"
 import { basename } from "node:path"
-import { available, generate, slug, version } from "./generate.mjs"
+import { available, exportVendor, generate, slug, version } from "./generate.mjs"
 
 const help = `create-tauri-desktop-kit ${version}
 
   create-tauri-desktop-kit MyApp --template desktop --yes
   create-tauri-desktop-kit MyWidget --template widget --features window-state --yes
+  create-tauri-desktop-kit KitExport --vendor-only
   create-tauri-desktop-kit --interactive
 
+  --vendor-only                仅在新目录或空目录下导出 vendor/ 和版本清单
   --name <my-app>              npm 和 Cargo 包名，默认从目录名推导
   --title <窗口标题>           默认使用目录名
   --identifier <dev.org.app>  应用标识
@@ -80,6 +82,7 @@ async function main() {
     allowPositionals: true,
     options: {
       ...Object.fromEntries(strings.map(key => [key, { type: "string" }])),
+      "vendor-only": { type: "boolean" },
       yes: { type: "boolean", short: "y" }, interactive: { type: "boolean", short: "i" },
       help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
     },
@@ -89,6 +92,12 @@ async function main() {
   if (opts.yes && opts.interactive) throw new Error("--yes 和 --interactive 不能同时使用。")
   if (positionals.length > 1) throw new Error("只能指定一个项目目录。")
   let [directory] = positionals
+  if (opts["vendor-only"]) {
+    const conflict = Object.keys(opts).find(key => key !== "vendor-only" && key !== "yes")
+    if (conflict) throw new Error(`--vendor-only 不能与 --${conflict} 同时使用。`)
+    const path = exportVendor(directory)
+    return console.log(`已导出 ${path}，组件版本见其中的 versions.json。`)
+  }
   if (opts.interactive || (!directory && !opts.yes && process.stdin.isTTY)) {
     directory = await wizard(directory, opts)
   }

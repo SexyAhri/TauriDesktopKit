@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -89,12 +89,85 @@ test('help, version and unattended invocation never write a project', t => {
   const help = run(cwd, '--help')
   assert.equal(help.status, 0)
   assert.match(help.stdout, /--template/)
+  assert.match(help.stdout, /--vendor-only/)
   assert.match(help.stdout, /--git/)
   const version = run(cwd, '--version')
   assert.equal(version.status, 0)
   assert.ok(version.stdout.includes(json(root, 'package.json').version))
   run(cwd)
   assert.deepEqual(readdirSync(cwd), [])
+})
+
+test('standalone export matches every vendored application file and its source version', t => {
+  const cwd = workspace(t)
+  const directory = join(cwd, '底座 源码')
+  mkdirSync(directory)
+  const result = run(cwd, directory, '--vendor-only')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /versions\.json/)
+  assert.doesNotMatch(result.stdout, /npm install/)
+  assert.deepEqual(readdirSync(directory), ['vendor'])
+  const standalone = join(directory, 'vendor')
+  const bundled = join(create(cwd, 'my-app'), 'vendor')
+  const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => relative(dir, join(entry.parentPath, entry.name))).sort()
+  const paths = files(standalone)
+  assert.deepEqual(paths, files(bundled))
+  for (const file of paths) {
+    assert.deepEqual(readFileSync(join(standalone, file)), readFileSync(join(bundled, file)), file)
+  }
+  const npm = {}
+  for (const pkg of ['react-shell', 'react-ui', 'react-window', 'theme']) {
+    const info = json(root, 'packages/' + pkg + '/package.json')
+    npm[info.name] = info.version
+  }
+  assert.deepEqual(json(standalone, 'versions.json'), {
+    generator: json(root, 'package.json').version,
+    rust: { 'tauri-desktop-kit': read(root, 'Cargo.toml').match(/^version = "(.*)"/m)[1] },
+    npm,
+  })
+  assert.ok(existsSync(join(standalone, 'tauri-desktop-kit/src/updater/test-signature.json')))
+  const fresh = create(cwd, 'kit', '--vendor-only')
+  assert.deepEqual(readdirSync(fresh), ['vendor'])
+  assert.notEqual(run(cwd, fresh, '--vendor-only', '--yes').status, 0)
+})
+
+test('standalone export rejects application settings and keeps existing contents intact', t => {
+  const cwd = workspace(t)
+  assert.notEqual(run(cwd, '--vendor-only').status, 0)
+  for (const args of [
+    ['--interactive'], ['--name', 'my-app'], ['--template', 'desktop'], ['--features', 'sqlite'],
+    ['--kit', root], ['--git', git, '--rev', rev], ['--registry-version', '1.2.3'],
+  ]) {
+    const result = run(cwd, 'export', '--vendor-only', ...args)
+    assert.notEqual(result.status, 0, args.join(' '))
+    assert.match(result.stderr, /--vendor-only/)
+    assert.deepEqual(readdirSync(cwd), [])
+  }
+  writeFileSync(join(cwd, 'local.txt'), 'existing')
+  assert.notEqual(run(cwd, '.', '--vendor-only', '--yes').status, 0)
+  assert.deepEqual(readdirSync(cwd), ['local.txt'])
+  assert.equal(read(cwd, 'local.txt'), 'existing')
+})
+
+test('generated ignore rules preserve source files and locks but exclude local outputs', t => {
+  const cwd = create(workspace(t), 'ignore-check')
+  const ignored = [
+    'dist/assets/app.js', 'node_modules/vite/index.js', 'src-tauri/target/release/app.exe',
+    'src-tauri/gen/schemas/desktop.json', '.env', '.env.local', 'src-tauri/secret.key',
+    'desktop.pfx', '.vite/cache', 'app.tsbuildinfo', 'archive.tgz',
+  ]
+  const tracked = [
+    '.env.example', 'package-lock.json', 'src-tauri/Cargo.lock', 'vendor/versions.json',
+    'vendor/tauri-desktop-kit/src/lib.rs', 'src-tauri/icons/icon.ico',
+  ]
+  const options = { cwd, encoding: 'utf8', windowsHide: true }
+  execFileSync('git', ['init', '--quiet'], options)
+  const output = execFileSync('git', ['-c', 'core.excludesFile=', 'check-ignore', '--stdin'], {
+    ...options, input: [...ignored, ...tracked].join('\n') + '\n',
+  })
+  assert.deepEqual(output.trim().split(/\r?\n/), ignored)
 })
 
 test('default project can move without a sibling kit checkout', t => {
@@ -183,12 +256,14 @@ test('explicit Rust sources omit the vendored crate and retain UI packages', t =
     assert.equal(kit.includes(git), name !== 'registry')
     assert.doesNotMatch(kit, /\bpath\s*=/)
     assert.ok(!existsSync(join(app, 'vendor/tauri-desktop-kit')))
+    assert.deepEqual(json(app, 'vendor/versions.json').rust, {})
     checkPackages(app)
   }
 })
 
 test('local development mode points to the requested kit', t => {
   const app = create(workspace(t), 'local-notes', '--kit', root)
+  assert.ok(!existsSync(join(app, 'vendor')))
   const path = dependency(app).match(/\bpath\s*=\s*"([^"]+)"/)?.[1]
   assert.ok(path)
   assert.equal(resolve(app, 'src-tauri', path), root)

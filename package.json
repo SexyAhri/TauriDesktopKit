@@ -1,6 +1,6 @@
 {
   "name": "create-tauri-desktop-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Create independent Tauri 2 apps with React, shadcn/ui and TauriDesktopKit",

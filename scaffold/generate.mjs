@@ -90,6 +90,31 @@ function vendor(files, source, target, predicate) {
   }
 }
 
+function collectVendor(files, includeRust) {
+  const versions = { generator: version, rust: {}, npm: {} }
+  for (const pkg of packages) {
+    const source = "packages/" + pkg
+    const target = "vendor/" + source
+    const metadata = read(source + "/package.json")
+    const info = JSON.parse(metadata)
+    versions.npm[info.name] = info.version
+    files.set(target + "/package.json", metadata)
+    vendor(files, source + "/src", target + "/src", file => /\.(tsx?|css)$/.test(file))
+  }
+  if (includeRust) {
+    const path = "vendor/tauri-desktop-kit"
+    const crateVersion = manifest.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
+    check(crateVersion, "无法从 Cargo.toml 读取底座版本。")
+    versions.rust["tauri-desktop-kit"] = crateVersion
+    files.set(path + "/Cargo.toml", manifest
+      .replace(/\[workspace\][\s\S]*?(?=\[features\])/, "")
+      .replace(/\[profile\.dev\][^\[]*$/, "").trimEnd() + "\n")
+    files.set(path + "/build.rs", read("build.rs"))
+    vendor(files, "src", path + "/src", file => file.endsWith(".rs") || file === "src/updater/test-signature.json")
+  }
+  files.set("vendor/versions.json", json(versions))
+}
+
 function frontend(files, name, port, dest, dep) {
   const app = JSON.parse(read("examples/control-center/package.json"))
   app.name = name
@@ -100,10 +125,6 @@ function frontend(files, name, port, dest, dep) {
     const source = "packages/" + pkg
     const path = dep.base ? slash(relative(dest, join(dep.base, source))) : "vendor/" + source
     app.dependencies["@tauri-desktop-kit/" + pkg] = "file:" + path
-    if (!dep.base) {
-      files.set(path + "/package.json", read(source + "/package.json"))
-      vendor(files, source + "/src", path + "/src", file => /\.(tsx?|css)$/.test(file))
-    }
   }
   files.set("package.json", json(app))
   files.set("tsconfig.json", read("examples/control-center/tsconfig.json"))
@@ -111,14 +132,6 @@ function frontend(files, name, port, dest, dep) {
 }
 
 function backend(files, name, features, dep) {
-  if (dep.mode === "vendor") {
-    const path = "vendor/tauri-desktop-kit"
-    files.set(path + "/Cargo.toml", manifest
-      .replace(/\[workspace\][\s\S]*?(?=\[features\])/, "")
-      .replace(/\[profile\.dev\][^\[]*$/, "").trimEnd() + "\n")
-    files.set(path + "/build.rs", read("build.rs"))
-    vendor(files, "src", path + "/src", file => file.endsWith(".rs") || file === "src/updater/test-signature.json")
-  }
   files.set("src-tauri/Cargo.toml", `[package]
 name = ${quoted(name)}
 version = "0.1.0"
@@ -179,9 +192,33 @@ commands.allow = ${quoted(commands)}
   }))
 }
 
-export function generate(directory, options = {}) {
-  check(directory?.trim(), "需要项目目录。使用 --help 查看示例。")
+function destination(directory) {
+  check(directory?.trim(), "需要目标目录。使用 --help 查看示例。")
   const dest = resolve(directory)
+  const stat = lstatSync(dest, { throwIfNoEntry: false })
+  check(!stat || (stat.isDirectory() && !stat.isSymbolicLink() && !readdirSync(dest).length),
+    "目标必须是新目录或空目录，不会覆盖文件或使用目录链接。")
+  return dest
+}
+
+function writeFiles(dest, files) {
+  for (const [path, data] of files) {
+    const file = join(dest, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, data, { flag: "wx" })
+  }
+}
+
+export function exportVendor(directory) {
+  const dest = destination(directory)
+  const files = new Map()
+  collectVendor(files, true)
+  writeFiles(dest, files)
+  return join(dest, "vendor")
+}
+
+export function generate(directory, options = {}) {
+  const dest = destination(directory)
   const { name = slug(dest), title = basename(dest), identifier = "dev.local." + name,
     port = "1423", template = "desktop", window = "custom", features: extra = "" } = options
   check(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) && name.length <= 64 &&
@@ -207,11 +244,9 @@ export function generate(directory, options = {}) {
   const flags = { tray, widget, custom: window === "custom",
     single: features.has("single-instance"), layout: features.has("window-state") }
   const dep = dependency(options, dest)
-  const stat = lstatSync(dest, { throwIfNoEntry: false })
-  check(!stat || (stat.isDirectory() && !stat.isSymbolicLink() && !readdirSync(dest).length),
-    "目标必须是新目录或空目录，不会覆盖文件或使用目录链接。")
 
   const files = new Map()
+  if (!dep.base) collectVendor(files, dep.mode === "vendor")
   frontend(files, name, +port, dest, dep)
   backend(files, name, features, dep)
   configure(files, title, identifier, +port, flags)
@@ -238,7 +273,24 @@ export function generate(directory, options = {}) {
   </body>
 </html>
 `)
-  files.set(".gitignore", "/dist/\n/node_modules/\n/src-tauri/target/\n/src-tauri/gen/\n*.log\n.env*\n")
+  files.set(".gitignore", `node_modules/
+dist/
+target/
+/src-tauri/gen/
+.cache/
+.vite/
+*.tsbuildinfo
+*.log
+*.tgz
+
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+`)
   files.set("README.md", `# ${title}
 
 由 create-tauri-desktop-kit ${version} 生成。模板为 ${template}，应用标识为 ${identifier}。
@@ -262,10 +314,6 @@ Rust 入口为 src-tauri/src/main.rs，权限与窗口设置在 src-tauri/permis
 Rust 底座来源为 ${dep.mode}。${dep.base ? "本地联调依赖指定的底座仓库。" : "请把 vendor 目录纳入版本控制。"}
 当前直接启用的底座模块为 ${[...features].join("、")}。其它功能由应用注册命令并定义权限。
 `)
-  for (const [path, data] of files) {
-    const file = join(dest, path)
-    mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, data, { flag: "wx" })
-  }
+  writeFiles(dest, files)
   return { dest, mode: dep.mode, template, features: [...features] }
 }
