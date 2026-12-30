@@ -5,6 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
 if ($Tag -and ($Tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $Tag -cne "v$version")) {
     throw "Expected tag v$version, received $Tag."
@@ -16,21 +17,27 @@ if ($LASTEXITCODE -or $filename -cne "create-tauri-desktop-kit-$version.tgz") {
     throw 'Unexpected scaffold package.'
 }
 $package = Join-Path $dir $filename
-$export = Join-Path ([IO.Path]::GetTempPath()) ("kit-" + [guid]::NewGuid().ToString('N'))
-npx.cmd --yes --offline --package $package create-tauri-desktop-kit $export --vendor-only
-if ($LASTEXITCODE) { throw 'Could not export the kit from the packed CLI.' }
-
-$vendor = Join-Path $export 'vendor'
-$versions = Get-Content -LiteralPath "$vendor/versions.json" -Raw | ConvertFrom-Json
-if ($versions.generator -cne $version) { throw 'The exported kit has a different version.' }
-if ((Get-FileHash -LiteralPath "$vendor/LICENSE").Hash -ne (Get-FileHash -LiteralPath LICENSE).Hash) {
-    throw 'The exported license does not match the repository.'
-}
-cargo metadata --no-deps --format-version 1 --manifest-path "$vendor/tauri-desktop-kit/Cargo.toml" | Out-Null
-if ($LASTEXITCODE) { throw 'Invalid exported Cargo manifest.' }
-
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$export = Join-Path $temp ("kit-" + [guid]::NewGuid().ToString('N'))
+$created = $null
 $zip = Join-Path $dir "TauriDesktopKit-v$version-vendor.zip"
-[IO.Compression.ZipFile]::CreateFromDirectory($export, $zip)
+try {
+    $created = New-Item -ItemType Directory -Path $export
+    npx.cmd --yes --offline --package $package create-tauri-desktop-kit $export --vendor-only
+    node qa/check-release.mjs $export $package
+    cargo metadata --no-deps --format-version 1 --manifest-path "$export/vendor/tauri-desktop-kit/Cargo.toml" | Out-Null
+    [IO.Compression.ZipFile]::CreateFromDirectory($export, $zip)
+} finally {
+    if ($created -and (Test-Path -LiteralPath $export)) {
+        $folder = Get-Item -LiteralPath $export -Force
+        if ($folder.FullName -cne $created.FullName -or $folder.LinkType -or
+            $folder.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator($temp) -or
+            $folder.Name -cnotmatch '^kit-[a-f0-9]{32}$') {
+            throw "Refusing to remove unexpected temporary folder $export."
+        }
+        Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+    }
+}
 $lines = foreach ($path in @($package, $zip)) {
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
     "$digest  $([IO.Path]::GetFileName($path))"
