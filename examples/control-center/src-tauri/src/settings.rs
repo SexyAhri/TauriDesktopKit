@@ -8,7 +8,7 @@ use tauri::{ipc::Channel, AppHandle, State};
 use tauri_desktop_kit::{
     diagnostics::Level,
     errors::CommandError,
-    settings::{Error, RestorePoint, SettingsFile, Snapshot, Value},
+    settings::{Error, Migration, RestorePoint, SettingsFile, Snapshot, Value},
     window::ExitRequests,
     window_effects::Material,
 };
@@ -39,6 +39,7 @@ pub struct Preferences {
     pub theme: Theme,
     pub language: Language,
     pub material: Material,
+    pub reduce_motion: bool,
     pub close_to_tray: bool,
     pub compact: bool,
 }
@@ -49,6 +50,7 @@ impl Default for Preferences {
             theme: Theme::System,
             language: Language::System,
             material: Material::Solid,
+            reduce_motion: false,
             close_to_tray: true,
             compact: false,
         }
@@ -71,6 +73,16 @@ fn with_material(mut data: Value) -> Result<Value, &'static str> {
     Ok(data)
 }
 
+fn with_motion(mut data: Value) -> Result<Value, &'static str> {
+    data.as_object_mut()
+        .ok_or("expected preferences object")?
+        .entry("reduceMotion")
+        .or_insert(Value::Bool(false));
+    Ok(data)
+}
+
+const MIGRATIONS: &[Migration] = &[legacy, with_material, with_motion];
+
 #[derive(Default)]
 struct Editor {
     loaded: Option<Snapshot<Preferences>>,
@@ -86,7 +98,7 @@ pub struct Settings {
 impl Settings {
     pub fn new(app: &AppHandle) -> std::io::Result<Self> {
         Ok(Self {
-            file: SettingsFile::for_app(app, "preferences.json", &[legacy, with_material])?,
+            file: SettingsFile::for_app(app, "preferences.json", MIGRATIONS)?,
             close_to_tray: AtomicBool::new(false),
             editor: Mutex::new(Editor::default()),
         })
@@ -210,13 +222,14 @@ mod tests {
     fn reads_v1_preferences_without_changing_close_policy_or_touching_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("preferences.json");
-        let file = SettingsFile::<Preferences>::new(&path, &[legacy, with_material]);
+        let file = SettingsFile::<Preferences>::new(&path, MIGRATIONS);
         let raw = r#"{"closeToTray":false,"compact":true,"theme":"dark"}"#;
         std::fs::write(&path, raw).unwrap();
         let loaded = file.load().unwrap();
         assert!(loaded.value().theme == Theme::Dark && loaded.value().language == Language::System);
         assert!(loaded.value().compact && !loaded.value().close_to_tray);
         assert_eq!(loaded.value().material, Material::Solid);
+        assert!(!loaded.value().reduce_motion);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
         std::fs::write(&path, r#"{"$kitVersion":1,"data":{"language":"en-US"}}"#).unwrap();
         let migrated = file.load().unwrap();

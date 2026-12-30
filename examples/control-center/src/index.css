@@ -47,6 +47,3 @@
   :root { --gap: 12px; --row: 42px; }
   :root.compact { --gap: 8px; --row: 36px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; }
-}

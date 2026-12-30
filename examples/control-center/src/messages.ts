@@ -341,4 +341,8 @@ export const english: Record<string, string> = {
   "移至显示器": "Move to display",
   "选择显示器": "Choose a display",
   "显示器状态已变化，请重新选择。": "The display setup has changed. Choose a display again.",
+  "减弱动效": "Reduce motion",
+  "系统动效": "System motion",
+  "未开启时跟随系统动效设置": "When off, follow the system motion settings",
+  "关闭提示": "Dismiss",
 }

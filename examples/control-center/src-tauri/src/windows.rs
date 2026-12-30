@@ -219,9 +219,11 @@ pub fn set_log_pin(window: WebviewWindow, enabled: bool) -> Result<(), CommandEr
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Appearance {
     theme: Theme,
     material: Material,
+    reduce_motion: bool,
     language: super::settings::Language,
     compact: bool,
 }
@@ -231,6 +233,7 @@ impl From<&Preferences> for Appearance {
         Self {
             theme: value.theme,
             material: value.material,
+            reduce_motion: value.reduce_motion,
             language: value.language,
             compact: value.compact,
         }

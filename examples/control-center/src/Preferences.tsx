@@ -3,11 +3,11 @@ import { invoke } from "@tauri-apps/api/core"
 import { useExitRequests } from "@tauri-desktop-kit/react-window"
 import {
   AlignJustify, AppWindow, ListChevronsUpDown, Monitor, Moon,
-  History, Languages, Layers2, Paintbrush, PanelBottomClose, Power, RotateCcw, Sun,
+  History, Languages, Layers2, Paintbrush, PanelBottomClose, Power, RotateCcw, Sun, Wind,
 } from "lucide-react"
 import { ActionBar } from "@tauri-desktop-kit/react-shell"
 import {
-  Button, ConfirmDialog, SegmentedControl, Select, SelectContent, SelectItem,
+  Button, ConfirmDialog, Notice, SegmentedControl, Select, SelectContent, SelectItem,
   SelectTrigger, SelectValue, Switch,
 } from "@tauri-desktop-kit/react-ui"
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
@@ -28,7 +28,7 @@ const densities = [
   { value: "compact", id: "compact", label: "紧凑", icon: <AlignJustify aria-hidden /> },
 ] as const
 
-type PreferencesValue = Appearance & {
+type PreferencesValue = Required<Appearance> & {
   language: Language
   material: Material
   closeToTray: boolean
@@ -36,11 +36,13 @@ type PreferencesValue = Appearance & {
 
 type Backup = { value: PreferencesValue; damaged: boolean }
 const languages = { system: "跟随系统", "zh-CN": "简体中文", "en-US": "English" }
-const defaults: PreferencesValue = { theme: "system", language: "system", material: "solid", compact: false, closeToTray: true }
+const defaults: PreferencesValue = {
+  theme: "system", language: "system", material: "solid", compact: false, closeToTray: true, reduceMotion: false,
+}
 
 function differs(a: PreferencesValue, b: PreferencesValue) {
   return a.theme !== b.theme || a.compact !== b.compact || a.closeToTray !== b.closeToTray ||
-    a.language !== b.language || a.material !== b.material
+    a.language !== b.language || a.material !== b.material || a.reduceMotion !== b.reduceMotion
 }
 
 export function usePreferences(onExit: () => void) {
@@ -54,8 +56,8 @@ export function usePreferences(onExit: () => void) {
   const dirty = !!saved && differs(value, saved)
 
   useLayoutEffect(() => {
-    applyAppearance({ theme: value.theme, compact: value.compact })
-  }, [value.theme, value.compact])
+    applyAppearance(value)
+  }, [value.theme, value.compact, value.reduceMotion])
 
   async function load() {
     setPhase("loading")
@@ -293,15 +295,27 @@ export function Preferences({ prefs, windows, installing }: Props) {
           {windows && fallback && <div className="material-notice" role="status" id="material-notice">{t(fallback)}</div>}
           <h2 className="setting-divider"><AppWindow aria-hidden="true" />{t(windows ? "窗口与启动" : "窗口")}</h2>
           <DisplayPicker disabled={disabled} />
-          <div className="setting-row">
-            <label htmlFor="close-to-tray" className="setting-label"><PanelBottomClose aria-hidden="true" />{t("关闭时收起到托盘")}</label>
-            <Switch name="closeToTray" id="close-to-tray" disabled={disabled}
-              checked={value.closeToTray} onCheckedChange={closeToTray => edit({ closeToTray })} />
+          <div className="appearance-options">
+            <div className="setting-row">
+              <label htmlFor="close-to-tray" className="setting-label"><PanelBottomClose aria-hidden="true" />{t("关闭时收起到托盘")}</label>
+              <Switch name="closeToTray" id="close-to-tray" disabled={disabled}
+                checked={value.closeToTray} onCheckedChange={closeToTray => edit({ closeToTray })} />
+            </div>
+            <div className="setting-row" title={t("未开启时跟随系统动效设置")}>
+              <label htmlFor="reduce-motion" className="setting-label"><Wind aria-hidden />{t("减弱动效")}</label>
+              <Switch name="reduceMotion" id="reduce-motion" disabled={disabled}
+                checked={value.reduceMotion} onCheckedChange={reduceMotion => edit({ reduceMotion })} />
+            </div>
           </div>
         </fieldset>
         {windows && <Startup locked={installing} />}
       </main>
-      <ActionBar statusId="status" status={feedback(t, error || message)} error={!!error}
+      <ActionBar statusId="status" error={!!error}
+        status={!error && phase === "ready" && message && !dirty
+          ? <Notice key={message} tone={message === "尚无设置备份" ? "info" : "success"}
+              duration={message.includes("原文件") ? 0 : 4000} dismissLabel={t("关闭提示")}
+              onDismiss={() => prefs.setMessage("")}>{feedback(t, message)}</Notice>
+          : feedback(t, error || message)}
         leading={
           <div className="preferences-tools">
           <Button type="button" variant="ghost" size="sm" id="hide" disabled={hiding || phase === "saving" || installing}
@@ -327,6 +341,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
             t(backup.value.compact ? "紧凑" : "宽松"),
             t(languages[backup.value.language]),
             t(materials[backup.value.material]),
+            t(backup.value.reduceMotion ? "减弱动效" : "系统动效"),
             t(backup.value.closeToTray ? "关闭时收起到托盘" : "关闭时退出"),
           ].join(" · ")}</span>
           {t(backup.damaged ? "当前文件已损坏，恢复前会单独保留原件。"
