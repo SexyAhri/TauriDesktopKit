@@ -24,7 +24,7 @@ export function ps(script) {
 
 // Use an isolated WebView2 directory and an ephemeral loopback port per process.
 // Never attach to an existing app, a user's browser or a production identifier.
-export async function launch(executable, identifier, workspace, profile) {
+export async function openHost(executable, identifier, workspace, profile) {
   assert.equal(process.platform, "win32")
   assert.match(identifier, /^dev\.kit\.(check|qa)\.[a-z\d.-]+$/)
   const exe = resolve(executable)
@@ -51,12 +51,6 @@ export async function launch(executable, identifier, workspace, profile) {
     await until("normal exit", () => !alive(), 8000)
     assert.equal(child.exitCode, 0)
   }
-  const issues = []
-  let browser
-  async function dispose() {
-    await browser?.close().catch(() => {})
-    if (alive()) child.kill()
-  }
   try {
     const endpoint = await until("isolated WebView2", async () => {
       assert(alive(), "QA process exited before opening a webview")
@@ -67,6 +61,22 @@ export async function launch(executable, identifier, workspace, profile) {
     const ws = new URL(endpoint)
     assert(ws.protocol === "ws:" && ["localhost", "127.0.0.1"].includes(ws.hostname) && Number(ws.port) === port)
     ws.hostname = "127.0.0.1"
+    return { child, start, alive, exited, ws }
+  } catch (e) {
+    if (alive()) child.kill()
+    throw e
+  }
+}
+
+export async function launch(executable, identifier, workspace, profile) {
+  const { child, start, alive, exited, ws } = await openHost(executable, identifier, workspace, profile)
+  const issues = []
+  let browser
+  async function dispose() {
+    await browser?.close().catch(() => {})
+    if (alive()) child.kill()
+  }
+  try {
     browser = await chromium.connectOverCDP(ws.href, {timeout: 12000})
     const context = browser.contexts()[0]
     context.setDefaultTimeout(8000)
