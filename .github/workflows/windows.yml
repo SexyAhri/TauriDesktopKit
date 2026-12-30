@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +35,9 @@ jobs:
         run: npm run build --prefix examples/control-center
       - name: Check formatting
         run: cargo fmt --all --check
+      - name: Check each library feature in isolation
+        shell: pwsh
+        run: ./.github/scripts/check-features.ps1
       - name: Check all targets and features
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test default library
@@ -43,6 +46,9 @@ jobs:
         run: cargo test --locked --workspace --all-features
       - name: Build desktop example
         run: cargo build --locked -p desktop-kit-demo
+      - name: Build standalone applications from the archive
+        shell: pwsh
+        run: ./.github/scripts/check-consumers.ps1 -Distribution "$env:RUNNER_TEMP/distribution" -Destination "$env:RUNNER_TEMP/consumers"
       - name: Transfer verified packages
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4

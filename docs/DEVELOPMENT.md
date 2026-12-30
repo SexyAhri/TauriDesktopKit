@@ -37,6 +37,27 @@ npm.cmd run tauri --prefix examples/control-center -- build --no-bundle --ci -- 
 
 [Windows 工作流](../.github/workflows/windows.yml)在推送到 main、提交拉取请求或手动触发时只执行检查。没有设备的构建机跳过下方两项硬件相关测试。
 
+## 独立模块和真实消费端
+
+`cargo check --workspace --all-features` 会合并特性。Windows CI 还从 Cargo 元数据中逐一选择共享库的每个特性，避免缺失的依赖被其他模块补齐。随后从实际压缩包创建三个独立工作区，安装前端依赖、构建页面、生成应用自己的锁并编译 EXE。
+
+~~~powershell
+./.github/scripts/check-features.ps1
+$run = Join-Path $env:TEMP ("kit-check-" + [guid]::NewGuid())
+./.github/scripts/package-release.ps1 -Destination "$run/dist"
+./.github/scripts/check-consumers.ps1 -Distribution "$run/dist" -Destination "$run/apps"
+npm.cmd ci --prefix qa --no-audit --no-fund
+node qa/consumers.mjs "$run/screens"
+~~~
+
+最后两步在有图形桌面的 Windows 机器上运行。`playwright-core` 只连接刚启动的测试进程的本机 WebView2 调试端口。脚本使用 `dev.kit.check.*` 标识和独立目录，覆盖系统关闭、键盘取消、再次启动唤起、重新读取和时钟状态。调试参数只传给测试子进程。真实安装或第三方生产更新服务不在这组检查内。
+
+### 1.2 稳定性审查
+
+- 配置、数据库、缓存、文件和诊断继续由宿主选目录和数据类型。媒体、音频、频谱、捕获、浮窗、更新与下载保留带类型的失败信息，服务异常提供 `code()`，可用于映射本地化消息。`TaskError::source` 保留内部异常。IPC 仅传明确选取的公开内容。
+- 热键注销只等待消息线程，采集线程停机后回收，单实例先于其他插件注册。普通窗口记录与浮窗分别管理。任务丢弃、进度倒退、下载上限、取消竞争、更新会话中断和浮窗加载取消均有回归测试。
+- `window::ExitRequests` 在编辑器初始化时绑定定向通道。窗口是否收起、触发确认或真正退出由应用决定。主窗重载时清掉旧通道。只有当前主窗拥有确认退出权限。强制结束进程或系统断电不受此保护。
+
 ## 发布稳定版本
 
 1. 确认根目录的 `package.json` 版本及接入说明已更新。运行上面的测试，再用下面的命令本地试打包。目标应是尚未创建的目录。

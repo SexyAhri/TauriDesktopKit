@@ -1,0 +1,101 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { createServer } from "node:net"
+import { dirname, join, resolve } from "node:path"
+import { setTimeout as wait } from "node:timers/promises"
+import { chromium } from "playwright-core"
+
+export async function until(description, read, timeout = 15000) {
+  const start = Date.now()
+  do {
+    const result = await read()
+    if (result) return result
+    await wait(60)
+  } while (Date.now() - start < timeout)
+  throw Error("Timed out waiting for " + description)
+}
+
+export function ps(script) {
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "$ErrorActionPreference='Stop'; " + script], { encoding: "utf8", windowsHide: true, timeout: 15000 }).trim()
+}
+
+// Use an isolated WebView2 directory and an ephemeral loopback port per process.
+// Never attach to an existing app, a user's browser or a production identifier.
+export async function launch(executable, identifier, workspace) {
+  assert.equal(process.platform, "win32")
+  assert.match(identifier, /^dev\.kit\.(check|qa)\.[a-z\d.-]+$/)
+  const exe = resolve(executable)
+  const bin = await readFile(exe)
+  assert(bin.includes(Buffer.from(identifier)) || bin.includes(Buffer.from(identifier, "utf16le")),
+    "Build the isolated QA identifier first")
+  const portProbe = createServer().listen(0, "127.0.0.1")
+  await once(portProbe, "listening")
+  const { port } = portProbe.address()
+  await new Promise(resolve => portProbe.close(resolve))
+  await mkdir(workspace, { recursive: true })
+  const start = performance.now()
+  const child = spawn(exe, [], { cwd: dirname(exe), windowsHide: true, stdio: "ignore", env: {
+    ...process.env, WEBVIEW2_USER_DATA_FOLDER: resolve(workspace, "webview-" + identifier),
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
+  } })
+  await once(child, "spawn")
+  const alive = () => child.exitCode === null && child.signalCode === null
+  const exited = async () => {
+    await until("normal exit", () => !alive(), 8000)
+    assert.equal(child.exitCode, 0)
+  }
+  const issues = []
+  let browser
+  async function dispose() {
+    await browser?.close().catch(() => {})
+    if (alive()) child.kill()
+  }
+  try {
+    const endpoint = await until("isolated WebView2", async () => {
+      assert(alive(), "QA process exited before opening a webview")
+      return fetch("http://127.0.0.1:" + port + "/json/version", {
+        redirect: "error", signal: AbortSignal.timeout(800),
+      }).then(r => r.json()).then(j => j.webSocketDebuggerUrl).catch(() => null)
+    })
+    const ws = new URL(endpoint)
+    assert(ws.protocol === "ws:" && ["localhost", "127.0.0.1"].includes(ws.hostname) && Number(ws.port) === port)
+    ws.hostname = "127.0.0.1"
+    browser = await chromium.connectOverCDP(ws.href, {timeout: 12000})
+    const context = browser.contexts()[0]
+    context.setDefaultTimeout(8000)
+    function watch(page) {
+      page.on("pageerror", e => issues.push(e.message))
+      page.on("console", m => { if (m.type() === "error") issues.push(m.text()) })
+    }
+    context.pages().forEach(watch)
+    context.on("page", watch)
+    const find = label => until("webview " + label, async () => {
+      assert(alive())
+      for (const page of context.pages()) {
+        const actual = await page.evaluate(() => window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label).catch(() => null)
+        if (actual === label) return page
+      }
+    })
+    const main = await find("main")
+    function closeMain() {
+      assert(alive())
+      assert.equal(ps("(Get-Process -Id " + child.pid + ").CloseMainWindow()"), "True")
+    }
+    async function screenshot(page, name) {
+      const session = await context.newCDPSession(page)
+      try {
+        const { data } = await session.send("Page.captureScreenshot", { format: "png" })
+        await writeFile(join(workspace, name + ".png"), Buffer.from(data, "base64"))
+      } finally {
+        await session.detach()
+      }
+    }
+    return { main, start, child, context, alive, exited, closeMain, find, screenshot, dispose, issues }
+  } catch (e) {
+    await dispose()
+    throw e
+  }
+}
