@@ -2,16 +2,20 @@ use super::*;
 use serde_json::{json, Value};
 use tauri::test::{mock_app, mock_builder, mock_context, noop_assets};
 
-// Tauri CLI 签名的纯文本样本，仅保留公钥和签名。测试不发请求，不运行安装器。
+// Tauri CLI 签名的纯文本样本，仅保留公钥和签名。取消测试仅访问本机回环地址，不运行安装器。
 const CONTENT: &[u8] = b"Desktop Kit signed test content";
 
 fn fixture() -> (UpdateSession, Value) {
+    fixture_at("https://updates.example.invalid")
+}
+
+fn fixture_at(origin: &str) -> (UpdateSession, Value) {
     let signed: Value = serde_json::from_str(include_str!("test-signature.json")).unwrap();
     let mut context = mock_context(noop_assets());
     context.config_mut().plugins.0.insert(
         "updater".into(),
         json!({
-            "endpoints": ["https://updates.example.invalid/latest"],
+            "endpoints": [format!("{origin}/latest")],
             "pubkey": signed["pubkey"],
             "requireSignedVersion": true
         }),
@@ -20,10 +24,37 @@ fn fixture() -> (UpdateSession, Value) {
     let session = UpdateSession::register(app.handle()).unwrap().unwrap();
     let manifest = json!({
         "version": signed["version"],
-        "url": "https://updates.example.invalid/package",
+        "url": format!("{origin}/package"),
         "signature": signed["signature"],
     });
     (session, manifest)
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn dropping_check_or_download_releases_the_session() {
+    use std::{future::Future, net::TcpListener, task::Poll};
+    // A local, intentionally unanswered endpoint keeps each operation pending.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (session, manifest) = fixture_at(&format!("http://{}", server.local_addr().unwrap()));
+    tauri::async_runtime::block_on(async {
+        async fn abort(future: impl Future) {
+            let mut future = std::pin::pin!(future);
+            std::future::poll_fn(|cx| {
+                assert!(future.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+        }
+        abort(session.check()).await;
+        assert_eq!(session.status().phase, Phase::Cancelled);
+        abort(session.check()).await;
+        let update = session.updater.restore_update(manifest).unwrap().unwrap();
+        *session.state() = State::Available(Box::new(update));
+        abort(session.download()).await;
+        assert_eq!(session.status().phase, Phase::Cancelled);
+        abort(session.check()).await;
+    });
 }
 
 #[test]

@@ -208,6 +208,35 @@ pub struct UpdateSession {
     state: Mutex<State>,
 }
 
+// A caller can drop the future without calling cancel (timeout, task abort).
+// Only the operation that claimed the slot may finish it, exactly once.
+struct InFlight<'a> {
+    session: &'a UpdateSession,
+    finished: bool,
+}
+
+impl<'a> InFlight<'a> {
+    fn new(session: &'a UpdateSession) -> Self {
+        Self {
+            session,
+            finished: false,
+        }
+    }
+
+    fn finish(mut self, result: Result<State, Error>) -> Result<(), Error> {
+        self.finished = true;
+        self.session.state().finish(result)
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            *self.session.state() = State::Cancelled;
+        }
+    }
+}
+
 impl UpdateSession {
     /// 在 setup 调用。未声明 plugins.updater 时无操作，返回 None。
     /// 此方法负责注册官方插件，宿主无需再次注册。
@@ -249,6 +278,7 @@ impl UpdateSession {
 
     pub async fn check(&self) -> Result<(), Error> {
         let cancel = self.state().start_check()?;
+        let operation = InFlight::new(self);
         let result = tokio::select! {
             _ = cancel => Ok(State::Cancelled),
             result = self.updater.check() => match result {
@@ -263,7 +293,7 @@ impl UpdateSession {
                 Err(_) => Err(Error::Check),
             }
         };
-        self.state().finish(result)
+        operation.finish(result)
     }
 
     pub async fn download(&self) -> Result<(), Error> {
@@ -283,6 +313,7 @@ impl UpdateSession {
             };
             update
         };
+        let operation = InFlight::new(self);
         let progress = |count: usize, length| {
             if let State::Downloading {
                 downloaded, total, ..
@@ -302,7 +333,7 @@ impl UpdateSession {
             Some(Ok(bytes)) => Ok(State::Ready(update, bytes)),
             Some(Err(error)) => Err(download_error(error)),
         };
-        self.state().finish(result)
+        operation.finish(result)
     }
 
     pub fn cancel(&self) -> Result<(), Error> {
