@@ -32,6 +32,8 @@ pub mod paths;
 #[cfg(feature = "preferences")]
 pub mod preferences;
 mod service_error;
+#[cfg(feature = "settings")]
+pub mod settings;
 #[cfg(feature = "global-shortcut")]
 pub mod shortcut;
 #[cfg(feature = "spectrum")]

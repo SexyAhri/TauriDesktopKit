@@ -34,13 +34,20 @@ impl PreferencesFile {
 
     /// 在目标目录写完临时文件并同步后，原子替换旧设置。
     pub fn save<T: Serialize>(&self, value: &T) -> io::Result<()> {
+        self.write(|file| Ok(serde_json::to_writer_pretty(file, value)?))
+    }
+
+    pub(crate) fn write(
+        &self,
+        write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    ) -> io::Result<()> {
         let dir = self
             .path
             .parent()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "设置路径需要包含文件名"))?;
         fs::create_dir_all(dir)?;
         let mut pending = NamedTempFile::new_in(dir)?;
-        serde_json::to_writer_pretty(&mut pending, value)?;
+        write(pending.as_file_mut())?;
         pending.as_file().sync_all()?;
         pending.persist(&self.path).map_err(|error| error.error)?;
         Ok(())
