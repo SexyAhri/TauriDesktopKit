@@ -11,6 +11,10 @@ tray = ["tauri/tray-icon"]
 single-instance = ["dep:tauri-plugin-single-instance"]
 preferences = ["dep:serde", "dep:serde_json", "dep:tempfile"]
 window-state = ["preferences", "dep:windows-sys", "windows-sys/Win32_UI_WindowsAndMessaging"]
+app-info = ["dep:serde"]
+autostart = ["dep:windows-registry"]
+errors = ["dep:serde"]
+diagnostics = ["errors", "dep:serde_json"]
 
 [dependencies]
 tauri = { version = "2.13", default-features = false }
@@ -20,6 +24,7 @@ serde_json = { version = "1", optional = true }
 tempfile = { version = "3", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+windows-registry = { version = "0.6.1", optional = true }
 windows-sys = { version = "0.61", optional = true }
 
 [dev-dependencies]
