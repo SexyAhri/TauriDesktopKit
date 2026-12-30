@@ -17,6 +17,8 @@ pub mod diagnostics;
 pub mod downloads;
 #[cfg(feature = "errors")]
 pub mod errors;
+#[cfg(feature = "events")]
+pub mod events;
 #[cfg(feature = "files")]
 pub mod files;
 #[cfg(feature = "single-instance")]

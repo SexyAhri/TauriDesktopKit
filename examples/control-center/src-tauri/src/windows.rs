@@ -1,10 +1,11 @@
 use super::{Events, Preferences, Settings, Theme, TRAY};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager, State, WebviewWindow, Window, WindowEvent};
 use tauri_desktop_kit::{
     diagnostics::Level,
     errors::CommandError,
+    events::Topic,
     tray,
     window::{self, WindowLauncher},
     window_state::WindowState,
@@ -163,12 +164,10 @@ pub fn window_appearance(settings: State<'_, Settings>) -> Result<Appearance, Co
 }
 
 pub fn sync_appearance(app: &AppHandle, preferences: &Preferences) {
+    let topic = Topic::new("appearance-changed").expect("valid application event name");
+    let appearance = Appearance::from(preferences);
     for label in [LOGS, "clock"] {
-        if app.get_webview_window(label).is_some()
-            && app
-                .emit_to(label, "appearance-changed", Appearance::from(preferences))
-                .is_err()
-        {
+        if app.get_webview_window(label).is_some() && topic.send(app, label, &appearance).is_err() {
             app.state::<Events>().record(
                 Level::Warn,
                 "window.appearance",

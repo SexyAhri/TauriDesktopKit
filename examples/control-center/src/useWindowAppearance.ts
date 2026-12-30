@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
-import { listen, type UnlistenFn } from "@tauri-apps/api/event"
+import { listenToWindow } from "@tauri-desktop-kit/react-window"
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
 import { describe } from "./errors"
 import { useLanguage, type Language } from "./language"
@@ -16,24 +16,21 @@ export function useWindowAppearance(target: "logs" | "clock") {
   useEffect(() => {
     let active = true
     let changed = false
-    let stop: UnlistenFn | undefined
     function apply(value: Saved) {
       setLanguage(value.language)
       if (target === "logs") applyAppearance(value)
     }
     // Subscribe first. A delayed read may never overwrite a newer event.
+    const subscription = listenToWindow<Saved>("appearance-changed", value => {
+      changed = true
+      apply(value)
+      setError("")
+    })
     async function connect() {
-      try {
-        stop = await listen<Saved>("appearance-changed", ({ payload }) => {
-          if (!active) return
-          changed = true
-          apply(payload)
-          setError("")
-        }, { target })
-      } catch (reason) {
+      await subscription.ready.catch(reason => {
         if (active) setError(describe(reason))
-      }
-      if (!active) return stop?.()
+      })
+      if (!active) return
       const saved = await invoke<Saved>("window_appearance")
       if (active && !changed) apply(saved)
     }
@@ -42,7 +39,7 @@ export function useWindowAppearance(target: "logs" | "clock") {
     })
     return () => {
       active = false
-      stop?.()
+      subscription.dispose()
     }
   }, [attempt, target])
 

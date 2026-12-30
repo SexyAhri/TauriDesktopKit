@@ -1,6 +1,29 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Channel, isTauri } from "@tauri-apps/api/core"
+import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
+
+/** Subscribe to the current webview window only. Disposal is synchronous
+ * even when the native registration is still pending. Await ready for errors. */
+export function listenToWindow<T>(event: string, receive: (payload: T) => void) {
+  let disposed = false
+  let stop: UnlistenFn | undefined
+  const ready = listen<T>(event, ({ payload }) => {
+    if (!disposed) receive(payload)
+  }, { target: { kind: "WebviewWindow", label: getCurrentWindow().label } }).then(unlisten => {
+    if (disposed) unlisten()
+    else stop = unlisten
+  })
+  return {
+    ready,
+    dispose() {
+      if (disposed) return
+      disposed = true
+      stop?.()
+      stop = undefined
+    },
+  }
+}
 
 /** Create one channel per initialization. Rust drops the old channel on rebind.
  * The decision always uses the last committed draft, even after many edits. */

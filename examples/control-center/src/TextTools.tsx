@@ -1,7 +1,7 @@
 import { feedback as localize, useMessages } from "./language"
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
-import { listen } from "@tauri-apps/api/event"
+import { listenToWindow } from "@tauri-desktop-kit/react-window"
 import { ClipboardPaste, Copy, FileText, FolderOpen, Keyboard, Save } from "lucide-react"
 import { ActionBar } from "@tauri-desktop-kit/react-shell"
 import {
@@ -114,10 +114,8 @@ export function TextTools({ active, installing, onDirty }: Props) {
     if (!active || locked) return
     let stopped = false
     setDropError("")
-    const subscription = listen<number>("text-drop", event => {
-      if (!stopped) onDrop(event.payload)
-    }, { target: "main" })
-    void subscription.then(() => {
+    const subscription = listenToWindow<number>("text-drop", id => onDrop(id))
+    void subscription.ready.then(() => {
       if (!stopped) return invoke("set_text_drop_enabled", { enabled: true })
     }).catch(() => {
       if (!stopped) setDropError("拖放不可用，请使用打开。")
@@ -125,7 +123,7 @@ export function TextTools({ active, installing, onDirty }: Props) {
     return () => {
       stopped = true
       void invoke("set_text_drop_enabled", { enabled: false }).catch(() => {})
-      void subscription.then(stop => stop()).catch(() => {})
+      subscription.dispose()
     }
   }, [active, locked])
 

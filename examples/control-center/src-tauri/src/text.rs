@@ -4,9 +4,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::{
-    AppHandle, DragDropEvent, Emitter, Manager, State, WebviewWindow, Window, WindowEvent,
-};
+use tauri::{AppHandle, DragDropEvent, Manager, State, WebviewWindow, Window, WindowEvent};
 use tauri_desktop_kit::{
     clipboard, errors::CommandError, files, notification, shortcut::GlobalShortcut,
 };
@@ -286,7 +284,10 @@ pub fn on_drop(window: &Window, event: &WindowEvent) {
         Err(_) => return,
     };
     if let Some(id) = id {
-        if window.emit_to("main", "text-drop", id).is_err() {
+        if tauri_desktop_kit::events::Topic::new("text-drop")
+            .and_then(|topic| topic.send(window.app_handle(), "main", &id))
+            .is_err()
+        {
             if let Ok(mut slot) = tools.dropped.lock() {
                 slot.take(id);
             }
