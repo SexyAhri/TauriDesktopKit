@@ -49,5 +49,7 @@ pub mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;
 pub mod window;
+#[cfg(feature = "window-effects")]
+pub mod window_effects;
 #[cfg(feature = "window-state")]
 pub mod window_state;
