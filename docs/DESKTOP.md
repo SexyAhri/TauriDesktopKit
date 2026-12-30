@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 让主窗适应工作区，记住位置和最大化状态 | [布局与恢复](#布局与恢复) | 默认提供 `window`，保存布局时启用 `window-state` |
 | 复用工具窗，处理再次启动和收起到托盘 | [工具窗与托盘](#工具窗与托盘) | `window::WindowLauncher`，按需开启 `single-instance` 和 `tray` |
-| 使用自绘标题栏、导航、底栏或主题 | [接入界面组件](#接入界面组件) | 按需选择四个前端包，Rust 库不依赖 React |
+| 使用自绘标题栏、导航、底栏、语言或主题 | [接入界面组件](#接入界面组件) | 前端包按需选择，Rust 库不依赖 React |
 | 显示 Windows 挂件，设置穿透和全屏避让 | [透明浮窗](#透明浮窗) | `overlay` |
 | 允许主窗控制工具窗，限制子窗可调用的命令 | [按窗口分配权限](#按窗口分配权限) | 宿主的权限清单与 Tauri capabilities |
 
@@ -103,6 +103,25 @@ async fn open_logs(app: AppHandle, launcher: State<'_, WindowLauncher>) -> Resul
 - 仅对允许收起的窗口调用 `tray::hide_on_close(win, event, tray_id)`。只有指定托盘存在并且隐藏成功，才会阻止关闭。托盘不可用或操作失败时保留正常关闭路径。另设明确的退出操作，退出前按需保存草稿和布局。完整示例见[主程序](../examples/control-center/src-tauri/src/main.rs)。
 
 ## 接入界面组件
+
+### 系统语言与词条
+
+`@tauri-desktop-kit/i18n` 的 `createTranslator(resources, fallback, preferred)` 可独立于 React 使用。`useTranslator` 在偏好为 `system` 时监听系统语言，显式指定语言时停止订阅。支持地区和书写系统匹配，词条缺失时回退到默认资源，再回退到键本身。`t` 按纯文本插值，`date` 和 `number` 使用解析得到的地区格式。产品选择词条、保存时机和跨窗同步策略。
+
+~~~tsx
+import { useTranslator } from "@tauri-desktop-kit/i18n/react"
+
+const resources = {
+  "zh-CN": { count: "共 {count} 项" },
+  "en-US": { count: "Items {count}" },
+}
+function Total({ count }: { count: number }) {
+  const { t, number } = useTranslator(resources, "zh-CN", "system")
+  return <output>{t("count", { count: number(count) })}</output>
+}
+~~~
+
+在根元素设置 `lang`。控制中心在当前主窗预览语言，保存后再更新托盘、日志和时钟。需要拦截关闭时，编辑器用 `useExitRequests` 建立通道，在 Rust 初始化命令绑定 `window::ExitRequests`。收到关闭请求时由宿主决定暂时拦截、收起或请求确认。`ConfirmDialog` 默认把焦点放在取消操作，支持 Esc 和焦点归还。退出命令只授予主窗。
 
 [脚手架](CREATE.md)创建的完整项目已经配置前端包。已有应用按需选择组件。
 

@@ -5,6 +5,7 @@
 | 要完成的任务 | Cargo 特性 | 同时启用 |
 | --- | --- | --- |
 | [保存偏好和记录错误](#保存偏好和记录错误) | `preferences`、`diagnostics`、`app-info` | `diagnostics` 启用 `errors`，也可单用 `errors` |
+| [迁移与恢复配置](#迁移与恢复配置) | `paths`、`settings` | `settings` 启用 `preferences` 和 `paths` |
 | [登录启动与快捷唤起](#登录启动与快捷唤起) | `autostart`、`global-shortcut` | |
 | [打开文件和交换文本](#打开文件和交换文本) | `files`、`clipboard`、`notifications` | |
 | [迁移数据库和管理缓存](#迁移数据库和管理缓存) | `sqlite`、`cache` | `cache` 启用 `sqlite` |
@@ -26,6 +27,35 @@ serde = { version = "1", features = ["derive"] }
 **宿主按窗口分配权限**，先在 Rust 端定义业务命令，再用[权限清单](../examples/control-center/src-tauri/permissions/control-center.toml)分组，最后在[窗口配置](../examples/control-center/src-tauri/tauri.conf.json)中绑定窗口标签。控制中心只给 `main` 分配设置、文本、下载、声音和更新权限。记录窗可以查日志，时钟窗没有这些权限。路径、SQL、下载源、通知身份和更新参数留在 Rust 端。
 
 登录启动、全局快捷键、通知、剪贴板、原生文件选择器、媒体会话、音频端点与输出回环**依赖 Windows**。其他目标返回 `Unsupported`。普通文件读写和纯 Rust 频谱分析可独立使用。同步文件、数据库、媒体与设备调用可能阻塞，在异步命令中使用 `tauri::async_runtime::spawn_blocking`，避免持有互斥锁等待网络或用户操作。
+
+## 迁移与恢复配置
+
+`paths::Directory` 可选 `Config`、`Data`、`LocalData`、`Cache` 或 `Log`。`resolve(app)` 跟随宿主标识和 Tauri 的 `appDirectoriesOverride`，不会创建目录。`file(app, "prefs.json")` 只接受单个文件名，不接受路径、设备名或备用数据流。文件选择器返回的用户文档应使用 `files`，不要把任意输入当作配置目录。
+
+简单偏好可继续用 `PreferencesFile`。需要版本管理时，为每个文件共享一个 `SettingsFile<T>`。迁移函数按版本追加。旧的普通 JSON 是版本 0，迁移后的值先经过反序列化和业务校验。首次读取不会改文件，首次保存才写入带 `$kitVersion` 和 `data` 的封装格式。
+
+~~~rust
+use serde::{Deserialize, Serialize};
+use tauri_desktop_kit::settings::{SettingsFile, Value};
+
+#[derive(Default, Deserialize, Serialize)]
+struct Prefs { compact: bool }
+
+fn upgrade(mut data: Value) -> Result<Value, &'static str> {
+    let object = data.as_object_mut().ok_or("expected object")?;
+    object.entry("compact").or_insert(Value::Bool(false));
+    Ok(data)
+}
+
+let file = SettingsFile::<Prefs>::for_app(app, "preferences.json", &[upgrade])?;
+let original = file.load()?;
+let next = file.save(&original, &Prefs { compact: true })?;
+assert!(next.value().compact);
+~~~
+
+保存时传入用户实际编辑的快照。磁盘内容已变化会返回 `settings.changed`，应让用户决定是否重新读取。写入前将原件原样保存为同目录 `.bak`，同内容保存不轮换。`preview_restore` 返回的 `RestorePoint` 留在 Rust 端，只向指定窗口展示必要字段。确认后把同一份预览交给 `restore`，两份文件均会再次核对。现有文件有效时可反向恢复，损坏时原件单独保留在 `damaged-*.json`。`Restored::preserved` 还会在普通备份轮换失败时给出原件位置。未来版本和迁移失败会拒绝替换。配置、备份和受损原件都可能包含私密数据，应用负责访问权限和保留周期。
+
+写入使用进程内互斥和同目录临时文件原子替换。快照比较能发现已发生的外部修改，跨进程同时写入仍应由宿主协调。控制中心的完整接法见 [settings.rs](../examples/control-center/src-tauri/src/settings.rs)。
 
 ## 保存偏好和记录错误
 
