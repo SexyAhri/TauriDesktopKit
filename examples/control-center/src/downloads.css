@@ -18,20 +18,23 @@
   padding: clamp(10px, var(--gap), 16px) var(--side);
   border-bottom: 1px solid var(--border);
 }
-.download-input {
-  flex: 1;
-  min-width: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  height: 30px;
-  padding: 0 10px;
-  background: var(--card);
-  border: 1px solid var(--input);
-  border-radius: 6px;
-  cursor: text;
+.download-bar { align-items: flex-start; }
+.download-bar .download-input {
+  flex: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 0;
+  min-width: 0; color: var(--muted-foreground); font-size: 12px;
 }
-.download-input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 2px var(--accent); }
+.download-input > label, #download-repo {
+  height: 30px; padding: 0 10px; background: var(--card); border: 1px solid var(--input);
+}
+.download-input > label {
+  display: flex; align-items: center; border-radius: 6px 0 0 6px; border-right: 0; cursor: text;
+}
+.download-input:focus-within :is(label, #download-repo) { border-color: var(--ring); }
+.download-input[data-invalid] :is(label, #download-repo) { border-color: var(--destructive); }
+.download-input .kit-field-error { grid-column: 1 / -1; }
 #download-repo {
+  border-radius: 0 6px 6px 0;
+  width: 100%;
   min-width: 0;
   flex: 1;
   font-size: 13px;
@@ -98,8 +101,7 @@
 .download-empty > svg { width: 28px; height: 28px; color: var(--brass); margin-bottom: 4px; }
 .downloads .kit-actions, .download-usage { gap: 6px; }
 #download-cache-clear, #download-history-clear { padding-inline: 8px; color: var(--muted-foreground); }
-#download-history-clear:hover, #download-confirm { color: var(--destructive); }
-#download-question { font-size: 12px; }
+#download-history-clear:hover { color: var(--destructive); }
 #download-back { margin-left: -9px; }
 #download-body {
   padding-block: var(--gap);
@@ -112,7 +114,7 @@
 #download-body:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 @media (max-width: 450px) {
   .download-bar { gap: 8px; }
-  .download-input { padding-inline: 7px; gap: 7px; }
+  .download-input > label { padding-inline: 7px; }
   #download-repo { padding-left: 7px; font-size: 12px; }
   #download-start { padding-inline: 8px; }
   .download-list li[data-repo] > svg { display: none; }

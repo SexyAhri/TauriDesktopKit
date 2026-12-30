@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { ArrowLeft, BookOpen, Download, FileText, HardDrive, RefreshCw, Save } from "lucide-react"
 import { ActionBar } from "@tauri-desktop-kit/react-shell"
-import { Button, Progress } from "@tauri-desktop-kit/react-ui"
+import { Button, ConfirmDialog, Field, Progress } from "@tauri-desktop-kit/react-ui"
 import { describe } from "./errors"
 import "./downloads.css"
 
@@ -111,6 +111,7 @@ function useDownloads(active: boolean) {
 export function Downloads({ active, installing }: Props) {
   const { t } = useMessages()
   const [input, setInput] = useState("")
+  const [invalid, setInvalid] = useState("")
   const [confirm, setConfirm] = useState<Clear>()
   const [reader, setReader] = useState<Reader>()
   const [saved, setSaved] = useState(false)
@@ -127,12 +128,23 @@ export function Downloads({ active, installing }: Props) {
 
   function start(repo: string, fromInput = false) {
     if (!repo || locked || running) return
+    setInvalid("")
     void run(async () => {
-      await invoke("start_download", { repo })
+      try {
+        await invoke("start_download", { repo })
+      } catch (reason) {
+        if (!fromInput || (reason as { code?: string })?.code !== "download.repo") throw reason
+        setInvalid(describe(reason))
+        return
+      }
       if (fromInput) setInput("")
       list.current?.scrollTo({ top: 0 })
     })
   }
+
+  useEffect(() => {
+    if (invalid && !locked && active) field.current?.focus()
+  }, [invalid, locked, active])
 
   function back() {
     if (busy) return
@@ -146,17 +158,16 @@ export function Downloads({ active, installing }: Props) {
       onKeyDown={event => {
         if (event.key !== "Escape") return
         if (reader) back()
-        else setConfirm(undefined)
+        else if (!busy) setConfirm(undefined)
       }}>
       <div className="download-workspace" hidden={!!reader}>
         <form className="download-bar" onSubmit={event => { event.preventDefault(); start(input.trim(), true) }}>
-          <label className="download-input">
-            GitHub
-            <input id="download-repo" ref={field} type="text" autoComplete="off" spellCheck={false}
+          <Field id="download-repo" className="download-input" label="GitHub" error={localize(t, invalid)}>
+            {props => <input {...props} ref={field} type="text" autoComplete="off" spellCheck={false}
               placeholder={t("所有者/仓库名")} aria-label={t("GitHub 公开仓库，所有者/仓库名")}
               value={input} disabled={locked}
-              onChange={event => { setInput(event.target.value); setError("") }} />
-          </label>
+              onChange={event => { setInput(event.target.value); setInvalid(""); setError("") }} />}
+          </Field>
           <Button id="download-start" type="submit" size="sm" disabled={locked || running || !input.trim()}
             title={t("下载公开仓库默认分支的 README.md，最多 1 MiB")}>
             <Download />{t("下载 README")}
@@ -217,7 +228,7 @@ export function Downloads({ active, installing }: Props) {
                   <div>
                     {["tauri-apps/tauri", "rust-lang/rust"].map(repo => (
                       <Button key={repo} size="sm" variant="link" disabled={locked}
-                        onClick={() => { setInput(repo); setError(""); field.current?.focus() }}>{repo}</Button>
+                        onClick={() => { setInput(repo); setInvalid(""); setError(""); field.current?.focus() }}>{repo}</Button>
                     ))}
                   </div>
                 </>
@@ -225,28 +236,27 @@ export function Downloads({ active, installing }: Props) {
             </li>
           )}
         </ul>
-        {confirm ? (
-          <ActionBar leading={<span role="alert" id="download-question">{confirm === "clear_download_cache"
-            ? t("清理缓存并保留记录？") : t("移除全部记录及缓存？")}</span>}>
-            <Button variant="outline" size="sm" autoFocus onClick={() => setConfirm(undefined)}>{t("取消")}</Button>
-            <Button id="download-confirm" size="sm" variant="outline" aria-describedby="download-question"
-              onClick={() => { setConfirm(undefined); void run(() => invoke(confirm)) }}>
-              {confirm === "clear_download_cache" ? t("清理") : t("移除")}
-            </Button>
-          </ActionBar>
-        ) : (
-          <ActionBar leading={status && (
+        <ActionBar leading={status && (
             <span className="download-usage" title={t("缓存占用，7 天未查看的正文自动过期")}>
               <HardDrive aria-hidden /><span className="sr-only">{t("缓存占用")}</span>{bytes(status.used)} / {bytes(status.capacity)}
             </span>
           )}>
             <Button id="download-cache-clear" size="sm" variant="ghost"
-              disabled={locked || running || !entries.some(item => item.cached)}
+              disabled={busy || !!readError || installing || running || !entries.some(item => item.cached)}
               onClick={() => setConfirm("clear_download_cache")}>{t("清理缓存")}</Button>
-            <Button id="download-history-clear" size="sm" variant="ghost" disabled={locked || running || !entries.length}
+            <Button id="download-history-clear" size="sm" variant="ghost" disabled={busy || !!readError || installing || running || !entries.length}
               onClick={() => setConfirm("remove_downloads")}>{t("移除记录")}</Button>
-          </ActionBar>
-        )}
+        </ActionBar>
+        {confirm && <ConfirmDialog open destructive busy={busy}
+          title={t(confirm === "clear_download_cache" ? "清理缓存并保留记录？" : "移除全部记录及缓存？")}
+          description={t(confirm === "clear_download_cache"
+            ? "下次阅读时需要重新下载。已另存的文件不受影响。"
+            : "本机下载记录和缓存的正文将永久移除。已另存的文件不受影响。")}
+          cancelLabel={t("取消")} confirmLabel={t(confirm === "clear_download_cache" ? "清理" : "移除")}
+          onCancel={() => setConfirm(undefined)} onConfirm={async () => {
+            await run(() => invoke(confirm))
+            setConfirm(undefined)
+          }} />}
       </div>
       {reader && (
         <>

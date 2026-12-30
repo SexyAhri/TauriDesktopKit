@@ -345,4 +345,6 @@ export const english: Record<string, string> = {
   "系统动效": "System motion",
   "未开启时跟随系统动效设置": "When off, follow the system motion settings",
   "关闭提示": "Dismiss",
+  "下次阅读时需要重新下载。已另存的文件不受影响。": "Reading again will require a new download. Saved files are unaffected.",
+  "本机下载记录和缓存的正文将永久移除。已另存的文件不受影响。": "This permanently removes local history and cached text. Saved files are unaffected.",
 }
