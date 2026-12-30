@@ -237,6 +237,14 @@ applyAppearance(initial)
 
 若主窗支持预览草稿，只在保存成功后发送主题和密度。[独立记录窗](../examples/control-center/src/LogWindow.tsx)先订阅 `appearance-changed`，再读取 `window_appearance`。读取期间若收到新事件，就忽略旧的读取结果。关闭策略和其他业务数据无需随主题同步。
 
+### 表单、通知与记录表格
+
+从 `@tauri-desktop-kit/react-ui` 按需导入组件。`Field` 将 `id`、`aria-invalid` 和关联提示的 `aria-describedby` 交给子函数，把这些属性展开到真实输入控件。`ConfirmDialog` 把初始焦点放在取消按钮，操作执行期间传入 `busy`，让对应的宿主处理结果与错误。
+
+`Notice` 在操作附近给出可关闭的反馈。传入 `dismissLabel` 和 `onDismiss`，成功或普通提示默认显示四秒，悬停和键盘聚焦时暂停。错误默认持续显示。连续同名操作用不同的 React key 重置时长。`Appearance.reduceMotion` 为真时关闭过渡并限制循环动画，缺省跟随系统设置。
+
+`DataTable<T>` 使用原生表头、行和单元格，传入 `columns`、`rows` 和稳定的 `rowKey`。通过 `sort` 和 `onSort` 控制排序，列的 `compare` 只需给出升序比较。指定 `onSelect` 后用方向键、Home 和 End 移动焦点，回车或空格选行。控制中心的记录窗保留 `@shadcn/react/message-scroller` 滚动区，支持 Ctrl+F 搜索和 Esc 收起详情。复制命令仅接受仍能从最近 100 条中核对的原始记录，不给子窗授予读取剪贴板或访问文件的权限。
+
 ## 透明浮窗
 
 Windows 上开启 `overlay`，由 Rust 固定窗口标签、本地 URL 和尺寸。从异步命令或工作线程创建专用 WebView。浮窗不获取键盘焦点，避免调用会请求焦点的 `reveal` 或 `WindowLauncher`，也不要套用普通窗口的布局恢复。
