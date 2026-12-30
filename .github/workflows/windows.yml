@@ -3,6 +3,7 @@ name: Windows
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -20,18 +21,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check scaffold and exported library
+      - name: Test scaffold
+        run: npm test
+      - name: Pack CLI and verify exported library
         shell: pwsh
         run: |
-          npm.cmd test
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $file = npm.cmd pack --silent --pack-destination $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $package = Join-Path $env:RUNNER_TEMP $file
-          $dest = Join-Path $env:RUNNER_TEMP KitExport
-          npx.cmd --yes --offline --package $package create-tauri-desktop-kit $dest --vendor-only
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo metadata --no-deps --format-version 1 --manifest-path "$dest/vendor/tauri-desktop-kit/Cargo.toml" | Out-Null
+          $options = @{ Destination = Join-Path $env:RUNNER_TEMP 'distribution' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.Tag = $env:GITHUB_REF_NAME }
+          ./.github/scripts/package-release.ps1 @options
       - name: Install control center dependencies
         run: npm ci --prefix examples/control-center --no-audit --no-fund
       - name: Build control center frontend
@@ -46,3 +43,46 @@ jobs:
         run: cargo test --locked --workspace --all-features
       - name: Build desktop example
         run: cargo build --locked -p desktop-kit-demo
+      - name: Transfer verified packages
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: distribution
+          path: ${{ runner.temp }}/distribution/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distribution
+          path: distribution
+      - name: Verify checksums and publish GitHub Release
+        working-directory: distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          version="${GITHUB_REF_NAME#v}"
+          cat > ../notes.md <<EOF
+          ## TauriDesktopKit $GITHUB_REF_NAME
+
+          - **新建桌面应用** 下载 create-tauri-desktop-kit-$version.tgz，选择普通窗口、托盘或 Windows 挂件模板。
+          - **已有应用** 下载 TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip，将 vendor 目录放到应用根目录。Rust 项目也可直接使用本次 Git 标签。
+          - **文件校验** SHA256SUMS.txt 列出以上两个附件的 SHA-256。
+
+          [接入指南]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/CREATE.md) · [MIT 许可证]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/LICENSE)
+          EOF
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "TauriDesktopKit $GITHUB_REF_NAME" --notes-file ../notes.md \
+            "create-tauri-desktop-kit-$version.tgz" \
+            "TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip" SHA256SUMS.txt
