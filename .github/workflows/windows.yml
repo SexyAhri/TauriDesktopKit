@@ -13,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +49,32 @@ jobs:
       - name: Build standalone applications from the archive
         shell: pwsh
         run: ./.github/scripts/check-consumers.ps1 -Distribution "$env:RUNNER_TEMP/distribution" -Destination "$env:RUNNER_TEMP/consumers"
+      - name: Build and inspect Windows x64 application and installer
+        shell: pwsh
+        env:
+          DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
+        run: |
+          $options = @{ Destination = Join-Path $env:RUNNER_TEMP 'distribution' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $options.Tag = $env:GITHUB_REF_NAME
+            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:DESKTOP_KIT_UPDATE_PUBLIC_KEY) {
+              $options.UpdateRepository = $env:GITHUB_REPOSITORY
+            }
+          }
+          ./.github/scripts/package-windows.ps1 @options
+      - name: Sign version-bound Windows update
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./.github/scripts/sign-windows.ps1 -Destination "$env:RUNNER_TEMP/distribution" -Tag $env:GITHUB_REF_NAME -UpdateRepository $env:GITHUB_REPOSITORY
+      - name: Verify the signed feed and installer with the updater
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        shell: pwsh
+        env:
+          DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
+        run: ./.github/scripts/verify-update.ps1 -Destination "$env:RUNNER_TEMP/distribution" -Tag $env:GITHUB_REF_NAME -UpdateRepository $env:GITHUB_REPOSITORY
       - name: Transfer verified packages
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
@@ -78,17 +104,25 @@ jobs:
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
           version="${GITHUB_REF_NAME#v}"
+          prefix="DesktopKit-$GITHUB_REF_NAME-windows-x64"
+          assets=("create-tauri-desktop-kit-$version.tgz" "TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip" "$prefix.exe" "$prefix-setup.exe")
+          if [[ -f latest.json || -f "$prefix-setup.exe.sig" ]]; then
+            assets+=("$prefix-setup.exe.sig" latest.json)
+          fi
+          for asset in "${assets[@]}"; do
+            grep -Fqx "$(sha256sum "$asset")" SHA256SUMS.txt
+          done
           cat > ../notes.md <<EOF
           ## TauriDesktopKit $GITHUB_REF_NAME
 
           - **新建桌面应用** 下载 create-tauri-desktop-kit-$version.tgz，选择普通窗口、托盘或 Windows 挂件模板。
           - **已有应用** 下载 TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip，将 vendor 目录放到应用根目录。Rust 项目也可直接使用本次 Git 标签。
-          - **文件校验** SHA256SUMS.txt 列出以上两个附件的 SHA-256。
+          - **控制中心** Windows x64 可直接运行 $prefix.exe 或使用 $prefix-setup.exe 为当前用户安装。
+          - **文件校验** SHA256SUMS.txt 列出分发文件的 SHA-256。若提供 latest.json 和 .sig，它们用于应用更新验签。
 
           [接入指南]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/CREATE.md) · [MIT 许可证]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/LICENSE)
           EOF
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "TauriDesktopKit $GITHUB_REF_NAME" --notes-file ../notes.md \
-            "create-tauri-desktop-kit-$version.tgz" \
-            "TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip" SHA256SUMS.txt
+            "${assets[@]}" SHA256SUMS.txt

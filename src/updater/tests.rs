@@ -5,6 +5,40 @@ use tauri::test::{mock_app, mock_builder, mock_context, noop_assets};
 // Tauri CLI 签名的纯文本样本，仅保留公钥和签名。取消测试仅访问本机回环地址，不运行安装器。
 const CONTENT: &[u8] = b"Desktop Kit signed test content";
 
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+#[ignore = "requires a locally built and signed Windows release"]
+fn release_bundle() {
+    use std::{env, fs, path::PathBuf};
+
+    let root = PathBuf::from(env::var_os("DESKTOP_KIT_UPDATE_DIST").unwrap());
+    let pubkey = env::var("DESKTOP_KIT_UPDATE_PUBLIC_KEY").unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(root.join("latest.json")).unwrap()).unwrap();
+    let mut context = mock_context(noop_assets());
+    context.package_info_mut().version = "0.0.0".parse().unwrap();
+    context.config_mut().plugins.0.insert(
+        "updater".into(),
+        json!({
+            "endpoints": ["https://github.com/example/check/releases/latest/download/latest.json"],
+            "pubkey": pubkey.trim(),
+            "requireSignedVersion": true
+        }),
+    );
+    let app = mock_builder().build(context).unwrap();
+    let session = UpdateSession::register(app.handle()).unwrap().unwrap();
+    let update = session.updater.restore_update(manifest).unwrap().unwrap();
+    assert!(session.transport.accepts(&update.download_url));
+    let path = root.join(format!(
+        "DesktopKit-v{}-windows-x64-setup.exe",
+        update.version
+    ));
+    let mut bytes = fs::read(path).unwrap();
+    update.verify(&bytes).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    assert!(update.verify(&bytes).is_err());
+}
+
 fn fixture() -> (UpdateSession, Value) {
     fixture_at("https://updates.example.invalid")
 }
