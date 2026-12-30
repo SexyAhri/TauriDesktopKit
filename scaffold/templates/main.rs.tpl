@@ -29,9 +29,22 @@ enum Theme {
 }
 
 #[derive(Default, Deserialize, Serialize)]
+enum Language {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "zh-CN")]
+    Chinese,
+    #[serde(rename = "en-US")]
+    English,
+}
+
+#[derive(Default, Deserialize, Serialize)]
 struct Note {
     text: String,
     theme: Theme,
+    #[serde(default)]
+    language: Language,
 }
 
 #[tauri::command]
@@ -90,6 +103,38 @@ fn confirm_exit(app: tauri::AppHandle) {
 // #if tray
 const TRAY: &str = "launcher";
 
+struct TrayMenu {
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+    // #if widget
+    clock: std::sync::Mutex<(bool, Option<tauri::ipc::Channel<bool>>)>,
+    // #endif
+}
+
+#[tauri::command]
+fn set_tray_language(menu: State<'_, TrayMenu>, english: bool) -> Result<(), String> {
+    let labels = if english { ("Open", "Quit") } else { ("打开主窗口", "退出") };
+    menu.show.set_text(labels.0).and_then(|_| menu.quit.set_text(labels.1))
+        .map_err(|_| "无法更新托盘菜单。".to_owned())?;
+    // #if widget
+    let mut state = menu.clock.lock().unwrap_or_else(|e| e.into_inner());
+    state.0 = english;
+    if let Some(listener) = &state.1 {
+        let _ = listener.send(english);
+    }
+    // #endif
+    Ok(())
+}
+
+// #if widget
+#[tauri::command]
+fn clock_language(menu: State<'_, TrayMenu>, changes: tauri::ipc::Channel<bool>) -> bool {
+    let mut state = menu.clock.lock().unwrap_or_else(|e| e.into_inner());
+    state.1 = Some(changes);
+    state.0
+}
+
+// #endif
 #[tauri::command]
 fn reveal_editor(app: tauri::AppHandle) {
     open(&app);
@@ -99,6 +144,12 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "open", "打开主窗口", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
+    app.manage(TrayMenu {
+        show, quit,
+        // #if widget
+        clock: std::sync::Mutex::default(),
+        // #endif
+    });
     let title = app
         .config()
         .product_name
@@ -156,6 +207,11 @@ fn main() {
             }
         })
         .on_window_event(|win, event| {
+            // #if widget
+            if win.label() == "clock" && matches!(event, tauri::WindowEvent::Destroyed) {
+                win.state::<TrayMenu>().clock.lock().unwrap_or_else(|e| e.into_inner()).1 = None;
+            }
+            // #endif
             if win.label() != "main" {
                 return;
             }
@@ -180,10 +236,12 @@ fn main() {
             // #endif
             // #if tray
             reveal_editor,
+            set_tray_language,
             // #endif
             // #if widget
             clock::set_clock,
             clock::clock_enabled,
+            clock_language,
             // #endif
         ])
         // #if layout

@@ -174,8 +174,17 @@ function configure(files, title, identifier, port, { custom, tray, widget }) {
       permissions.push("core:window:allow-" + action)
     }
   }
-  if (tray) commands.push("reveal_editor")
+  if (tray) commands.push("reveal_editor", "set_tray_language")
   if (widget) commands.push("set_clock", "clock_enabled")
+  const capabilities = [{ identifier: "main-window", windows: ["main"], permissions }]
+  if (widget) {
+    capabilities.push({ identifier: "clock-window", windows: ["clock"], permissions: ["clock-language"] })
+    files.set("src-tauri/permissions/clock-language.toml", `[[permission]]
+identifier = "clock-language"
+description = "Receive only the selected clock language."
+commands.allow = ["clock_language"]
+`)
+  }
   files.set("src-tauri/permissions/note-actions.toml", `[[permission]]
 identifier = "note-actions"
 description = "Actions available in the main window."
@@ -191,7 +200,7 @@ commands.allow = ${quoted(commands)}
         width: 640, height: 480, minWidth: 340, minHeight: 340 }],
       security: {
         csp: "default-src 'self'; style-src 'self' 'sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk=' 'sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'",
-        capabilities: [{ identifier: "main-window", windows: ["main"], permissions }],
+        capabilities,
       },
     },
     bundle: { active: false, icon: ["icons/icon.ico"] },
@@ -264,6 +273,7 @@ export function generate(directory, options = {}) {
   files.set("src/brand.css", css)
   files.set("src/brand.ts", `export const productName = ${quoted(title)}\n`)
   files.set("src/main.tsx", render("main.tsx", flags))
+  files.set("src/messages.ts", render("messages.ts", flags))
   files.set("src/style.css", render("style.css", flags))
   files.set("src-tauri/src/main.rs", render("main.rs", flags))
   if (flags.legacy) {
@@ -316,7 +326,7 @@ Windows 需要 Node.js 22.13+、npm、Rust MSVC、Visual Studio C++ 构建工具
 
 ## 使用
 
-Ctrl+S 保存便签和主题到应用配置目录中的 preferences.json。正文上限为 1 MiB。
+Ctrl+S 保存便签、主题和显示语言到应用配置目录中的 preferences.json。正文上限为 1 MiB。
 ${tray ? "关闭主窗会收起到托盘，再次启动可唤起应用。" : "关闭主窗退出应用。"}退出或重新读取前会确认是否丢弃未保存的更改。
 ${widget ? "Windows 下可点时钟开关在主屏右上角显示或关闭穿透时钟。\n" : ""}
 ## 修改项目

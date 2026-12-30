@@ -34,8 +34,9 @@
 }
 .tools > label { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
 .tools > label svg { width: 17px; height: 17px; color: var(--brand); }
-.tools .kit-segments { margin-left: auto; width: 218px; }
+.tools .kit-segments { margin-left: auto; width: 244px; grid-template-columns: 1.3fr 1fr 1fr; }
 .tools .kit-segments label { min-height: 26px; }
+#language { min-width: 0; width: 46px; gap: 2px; padding-inline: 6px; }
 #reload { color: var(--muted-foreground); }
 #reload svg { width: 14px; height: 14px; }
 
@@ -60,12 +61,16 @@
 .auxiliary button[aria-pressed="true"] { color: var(--primary); background: var(--accent); }
 #save, #retry { min-width: 78px; }
 
-@media (max-width: 400px) {
+@media (max-width: 472px) {
   .tools { padding-block: 8px; gap: 3px; }
-  .tools .kit-segments { width: 158px; }
+  .tools .kit-segments { width: 160px; }
   .tools .kit-segments svg { display: none; }
   .auxiliary button { padding-inline: 6px; }
   #note { padding-block: 12px; }
+}
+@media (max-width: 365px) {
+  .tools > label svg, .auxiliary button svg { display: none; }
+  .tools .kit-segments { width: 150px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

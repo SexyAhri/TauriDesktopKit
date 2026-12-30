@@ -225,7 +225,12 @@ for (const template of ['desktop', 'tray', 'widget']) {
     const main = config.app.windows.find(window => window.label === 'main')
     assert.equal(main.decorations ?? true, !custom)
     const { capabilities } = config.app.security
-    assert.equal(capabilities.length, 1)
+    assert.equal(capabilities.length, widget ? 2 : 1)
+    if (widget) {
+      assert.deepEqual(capabilities[1].windows, ['clock'])
+      assert.deepEqual(capabilities[1].permissions, ['clock-language'])
+      assert.match(read(app, 'src-tauri/permissions/clock-language.toml'), /commands.allow = \["clock_language"\]/)
+    }
     assert.deepEqual(capabilities[0].windows, ['main'])
     const { permissions } = capabilities[0]
     assert.ok(permissions.includes('note-actions'))

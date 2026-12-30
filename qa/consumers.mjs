@@ -9,12 +9,28 @@ const target = resolve(process.env.CARGO_TARGET_DIR || "target")
 const results = resolve(process.argv[2] || join(target, "qa"))
 for (const preset of ["desktop", "tray", "widget"]) {
   const exe = join(target, "debug", "kit-" + preset + ".exe")
+  const draft = "临时便签 " + Date.now()
+  const saved = draft + " · saved"
   const qa = await launch(exe, "dev.kit.check." + preset, results)
   try {
     const { main, child } = qa
     const note = main.locator("#note")
     const dialog = main.getByRole("alertdialog")
-    const draft = "临时便签 " + Date.now()
+    await note.fill(saved)
+    await main.locator("#language").click()
+    await main.getByRole("option", { name: "English", exact: true }).click()
+    await main.locator("html[lang=en-US]").waitFor()
+    await note.press("Control+s")
+    await main.getByText("Saved", { exact: true }).waitFor()
+    qa.resizeMain(340, 400)
+    await until("narrow window", () => main.evaluate(() => innerWidth <= 340))
+    await qa.screenshot(main, preset + "-narrow")
+    assert(await main.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll(".tools button,.kit-action-bar button")].every(button => {
+        const bounds = button.getBoundingClientRect()
+        return bounds.left >= 0 && bounds.right <= innerWidth + 1
+      })), "Controls must fit the narrow window")
+    qa.resizeMain(640, 480)
     await note.fill(draft)
     await main.locator("#reload").click()
     await dialog.waitFor()
@@ -50,7 +66,7 @@ for (const preset of ["desktop", "tray", "widget"]) {
       if (preset === "widget") {
         await main.locator("#toggle-clock").click()
         const clock = await qa.find("clock")
-        await clock.locator(".clock").waitFor()
+        await clock.locator(".clock[lang=en-US]").waitFor()
         await main.locator("#toggle-clock[aria-pressed=true]:enabled").waitFor()
         await main.locator("#save").click()
         await main.locator("#reload:enabled").waitFor()
@@ -70,8 +86,20 @@ for (const preset of ["desktop", "tray", "widget"]) {
     await dialog.locator("[data-confirm]").click()
     await qa.exited()
     assert.deepEqual(qa.issues, [])
-    console.log(preset, "passed")
   } finally {
     await qa.dispose()
+  }
+  const restarted = await launch(exe, "dev.kit.check." + preset, results)
+  try {
+    await restarted.main.locator("#note:enabled").waitFor()
+    assert.equal(await restarted.main.locator("html").getAttribute("lang"), "en-US")
+    assert.equal(await restarted.main.locator("#note").inputValue(), preset === "widget" ? draft : saved)
+    if (preset === "desktop") restarted.closeMain()
+    else await restarted.main.locator("#quit").click()
+    await restarted.exited()
+    assert.deepEqual(restarted.issues, [])
+    console.log(preset, "passed")
+  } finally {
+    await restarted.dispose()
   }
 }

@@ -84,6 +84,22 @@ export async function launch(executable, identifier, workspace) {
       assert(alive())
       assert.equal(ps("(Get-Process -Id " + child.pid + ").CloseMainWindow()"), "True")
     }
+    function resizeMain(width, height) {
+      assert(alive() && Number.isSafeInteger(width) && Number.isSafeInteger(height))
+      assert(width >= 320 && height >= 300 && width <= 1600 && height <= 1100)
+      const result = ps(`Add-Type -Name Win -Namespace QA -MemberDefinition '
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int w, int h, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr ctx);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(System.IntPtr hwnd);'
+        [void][QA.Win]::SetThreadDpiAwarenessContext([IntPtr](-4))
+        $window = (Get-Process -Id ${child.pid}).MainWindowHandle
+        $scale = [QA.Win]::GetDpiForWindow($window) / 96.0
+        [QA.Win]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, ($scale * ${width}), ($scale * ${height}), 22)`)
+      assert.equal(result, "True")
+    }
     async function screenshot(page, name) {
       const session = await context.newCDPSession(page)
       try {
@@ -93,7 +109,7 @@ export async function launch(executable, identifier, workspace) {
         await session.detach()
       }
     }
-    return { main, start, child, context, alive, exited, closeMain, find, screenshot, dispose, issues }
+    return { main, start, child, context, alive, exited, closeMain, resizeMain, find, screenshot, dispose, issues }
   } catch (e) {
     await dispose()
     throw e
