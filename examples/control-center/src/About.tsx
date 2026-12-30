@@ -1,35 +1,7 @@
 import { feedback as localize, useMessages } from "./language"
-import { useEffect, useState } from "react"
-import { invoke } from "@tauri-apps/api/core"
 import { Button } from "@tauri-desktop-kit/react-ui"
-import { describe } from "./errors"
 import { Updates, type UpdateProps } from "./Updates"
-
-type AppInfo = {
-  name: string
-  version: string
-  identifier: string
-  platform: string
-  arch: string
-  tauriVersion: string
-  debug: boolean
-}
-
-export function useApplicationInfo() {
-  const [data, setData] = useState<AppInfo>()
-  const [error, setError] = useState("")
-
-  async function load() {
-    setError("")
-    try {
-      setData(await invoke<AppInfo>("application_info"))
-    } catch (reason) {
-      setError(describe(reason))
-    }
-  }
-  useEffect(() => { void load() }, [])
-  return { data, error, load }
-}
+import type { useApplicationInfo } from "./useApplicationInfo"
 
 const platforms: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" }
 

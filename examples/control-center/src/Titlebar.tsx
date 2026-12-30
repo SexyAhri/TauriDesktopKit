@@ -1,3 +1,5 @@
+import "./index.css"
+import "./app.css"
 import type { ReactNode } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Titlebar as WindowTitlebar } from "@tauri-desktop-kit/react-shell"
