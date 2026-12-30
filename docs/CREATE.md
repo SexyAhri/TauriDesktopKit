@@ -130,6 +130,32 @@ npm.cmd run create -- ..\MyTool --git "$env:KIT_GIT_URL" --rev "$env:KIT_GIT_REV
 npm.cmd run create -- ..\LocalApp --kit . --features window-state --yes
 ~~~
 
+## 维护已有项目
+
+以下命令使用包含维护子命令的新版工具。可从底座根目录运行 `node scaffold/cli.mjs`，也可通过 `npx --yes --package <本地 tgz 路径> create-tauri-desktop-kit` 使用随附脚手架。v1.1.0 的旧命令行只支持创建项目。
+
+~~~powershell
+node scaffold/cli.mjs version ..\MyApp
+node scaffold/cli.mjs doctor ..\MyApp --json
+node scaffold/cli.mjs add events plugins --project ..\MyApp --dry-run
+node scaffold/cli.mjs add events plugins --project ..\MyApp
+node scaffold/cli.mjs remove plugins --project ..\MyApp
+node scaffold/cli.mjs diff ..\MyApp --vendor
+node scaffold/cli.mjs upgrade ..\MyApp --vendor
+node scaffold/cli.mjs rollback ..\MyApp --dry-run
+node scaffold/cli.mjs rollback ..\MyApp
+~~~
+
+`version` 显示当前工具、生成器、底座来源、直接模块、随附组件和 Cargo 锁定版本。`doctor` 核对文件、路径和版本，提示本地修改及过期的锁文件。它不会联网核实未下载的 Git 引用或注册表版本。使用 `--json` 取得结构化结果。正常返回 0，参数、读取或回滚错误返回 1，检查失败或计划冲突返回 2。
+
+`add` 和 `remove` 接受以空格或逗号分隔的模块名。编辑 `[dependencies]` 中的 `tauri-desktop-kit = { ... }` 或 `[dependencies.tauri-desktop-kit]`，保留其它依赖。工作区继承、别名和不支持的 TOML 写法需要手动处理。模板所需的偏好、托盘、单实例和挂件特性不能移除。新版便签模板会在入口仍与清单一致时同步单实例和窗口恢复代码。其他模块仅改变可用的 Rust API，命令、授权和业务接线由应用负责。
+
+`diff` 与 `upgrade` 使用同一份变更计划。默认保留来源。`--vendor` 切到项目内源码，`--kit <目录>` 连接完整的本地底座，`--git <地址> --tag <标签>` 或 `--rev <完整提交号>` 切到 Git，`--registry-version x.y.z` 指定精确注册表版本。Git 和注册表只替换 Rust 来源，前端仍随应用提供。生产应用应先核实目标确实已经发布，检查并提交实际锁定的版本。切换来源之前移除目标版本不支持的可选模块。
+
+**从 v1.1.0 迁移** 时先执行 `diff`。工具对照 v1.1.0 发布的文件指纹。默认更新受控底座、依赖引用和 `desktop-kit.json`，保留自定义便签入口。需要新版退出确认、语言和时钟权限时，对未自行修改的模板先运行 `diff ..\MyApp --refresh-template`，确认范围后运行 `upgrade ..\MyApp --refresh-template`。若已改变启动流程或权限，保留原应用并对照新建的同类模板手工合入所需变化。工具不会把控制中心的名称、品牌、图标或应用 ID 写入宿主。
+
+**回滚范围** 覆盖最近一次维护命令改动的文件。新建项目和迁移后的项目应提交 `desktop-kit.json`。旧内容保存在应用的 `.cache/desktop-kit/`，默认忽略。受影响的原文件被改过、存在目录链接、发生后续编辑或文件与计划不符时会阻止覆盖。发生冲突后先保存并合并本地修改。可以连续回退多次，清理该缓存后需用版本控制恢复。维护命令不安装依赖、不运行宿主脚本、不改锁文件和应用运行数据。变更后在应用目录执行 `npm install`、`npm run build` 和 `cargo build --manifest-path src-tauri/Cargo.toml`，核对锁文件后再提交。
+
 ## 维护脚手架
 
 本机安装 Git 后，在底座根目录运行 `npm test` 检查命令行、模板和目录保护。执行 `npm pack` 生成本地 tgz。生成器使用 Node.js 内置模块，不需要把控制中心的 node_modules 或构建产物带到其他机器。用新包在空目录生成应用并构建，检查三种模板、窗口权限和版本来源后再交付。

@@ -19,6 +19,12 @@ foreach ($preset in 'desktop', 'tray', 'widget') {
     if ($preset -eq 'tray') { $options += @('--window', 'native') }
     if ($preset -eq 'widget') { $options += @('--features', 'window-state') }
     npx.cmd --offline --yes --package $packages[0].FullName create-tauri-desktop-kit $app --yes @options
+    $cli = @('--offline', '--yes', '--package', $packages[0].FullName, 'create-tauri-desktop-kit')
+    npx.cmd @cli add events,plugins --project $app
+    npx.cmd @cli doctor $app
+    npx.cmd @cli rollback $app
+    $diff = npx.cmd @cli diff $app --json | ConvertFrom-Json
+    if ($diff.changes.Count -or $diff.conflicts.Count) { throw "Rollback mismatch for $preset." }
     Push-Location $app
     try {
         $env:CARGO_TARGET_DIR = $target
@@ -27,6 +33,7 @@ foreach ($preset in 'desktop', 'tray', 'widget') {
         npm.cmd run build
         cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
         cargo build --locked --manifest-path src-tauri/Cargo.toml
+        npx.cmd @cli doctor $app
     } finally {
         $env:CARGO_TARGET_DIR = $previousTarget
         $env:TAURI_CONFIG = $previousConfig
