@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react"
-import { isTauri } from "@tauri-apps/api/core"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Channel, isTauri } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
+
+/** Create one channel per initialization. Rust drops the old channel on rebind.
+ * The decision always uses the last committed draft, even after many edits. */
+export function useExitRequests(onRequest: () => void) {
+  const current = useRef(onRequest)
+  useLayoutEffect(() => { current.current = onRequest }, [onRequest])
+  return useCallback(() => new Channel<null>(() => current.current()), [])
+}
 
 export interface WindowControlsOptions {
   pinnable?: boolean

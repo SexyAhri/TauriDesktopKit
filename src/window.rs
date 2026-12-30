@@ -1,4 +1,6 @@
 //! 普通工作窗口的启动布局与显式唤起。
+mod exit;
+pub use exit::ExitRequests;
 
 use tauri::{
     async_runtime::Mutex, utils::config::WindowConfig, AppHandle, LogicalSize, Manager,
