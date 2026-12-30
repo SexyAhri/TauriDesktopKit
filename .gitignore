@@ -1,0 +1,44 @@
+# Cargo, npm, Vite and Tauri output
+target/
+node_modules/
+dist/
+.vite/
+.cache/
+coverage/
+*.tsbuildinfo
+**/src-tauri/gen/
+*.log
+
+# Local distributions and installers
+/artifacts/
+/release/
+*.tgz
+*.zip
+*.exe
+*.msi
+*.msix
+*.dmg
+*.AppImage
+*.sig
+
+# Environment, registry credentials and signing material
+.env
+.env.*
+!.env.example
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+*.key.pub
+
+# Local workspace and machine settings
+/AGENTS.md
+/.codex/
+.idea/
+.vscode/
+*.user
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
