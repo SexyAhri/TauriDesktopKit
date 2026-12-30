@@ -1,0 +1,31 @@
+[package]
+name = "tauri-desktop-kit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Composable desktop services for independent Tauri 2 applications"
+
+[features]
+default = []
+tray = ["tauri/tray-icon"]
+single-instance = ["dep:tauri-plugin-single-instance"]
+preferences = ["dep:serde", "dep:serde_json", "dep:tempfile"]
+window-state = ["preferences", "dep:windows-sys", "windows-sys/Win32_UI_WindowsAndMessaging"]
+
+[dependencies]
+tauri = { version = "2.13", default-features = false }
+tauri-plugin-single-instance = { version = "2.5", optional = true }
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
+tempfile = { version = "3", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true }
+
+[dev-dependencies]
+tauri = { version = "2.13", default-features = false, features = ["test"] }
+tempfile = "3"
+serde_json = "1"
+
+[profile.dev]
+debug = 0
