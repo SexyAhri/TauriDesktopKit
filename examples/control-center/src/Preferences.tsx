@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { useExitRequests } from "@tauri-desktop-kit/react-window"
 import {
   AlignJustify, AppWindow, ListChevronsUpDown, Monitor, Moon,
-  History, Languages, Paintbrush, PanelBottomClose, Power, RotateCcw, Sun,
+  History, Languages, Layers2, Paintbrush, PanelBottomClose, Power, RotateCcw, Sun,
 } from "lucide-react"
 import { ActionBar } from "@tauri-desktop-kit/react-shell"
 import {
@@ -13,6 +13,7 @@ import {
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
 import { describe } from "./errors"
 import { Vista } from "./Vista"
+import { materials, useMaterial, type Material } from "./useMaterial"
 import { feedback, useMessages, type Language } from "./language"
 
 const themes = [
@@ -28,16 +29,17 @@ const densities = [
 
 type PreferencesValue = Appearance & {
   language: Language
+  material: Material
   closeToTray: boolean
 }
 
 type Backup = { value: PreferencesValue; damaged: boolean }
 const languages = { system: "跟随系统", "zh-CN": "简体中文", "en-US": "English" }
-const defaults: PreferencesValue = { theme: "system", language: "system", compact: false, closeToTray: true }
+const defaults: PreferencesValue = { theme: "system", language: "system", material: "solid", compact: false, closeToTray: true }
 
 function differs(a: PreferencesValue, b: PreferencesValue) {
   return a.theme !== b.theme || a.compact !== b.compact || a.closeToTray !== b.closeToTray ||
-    a.language !== b.language
+    a.language !== b.language || a.material !== b.material
 }
 
 export function usePreferences(onExit: () => void) {
@@ -201,6 +203,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
   const [backup, setBackup] = useState<Backup>()
   const [reloading, setReloading] = useState(false)
   const disabled = installing || phase !== "ready"
+  const fallback = useMaterial(windows ? value.material : undefined, value.theme)
   const retry = phase === "unreadable"
 
   async function preview() {
@@ -260,17 +263,33 @@ export function Preferences({ prefs, windows, installing }: Props) {
               </div>
             </div>
           </div>
-          <div className="setting-row">
-            <label htmlFor="language" className="setting-label"><Languages aria-hidden />{t("显示语言")}</label>
-            <Select value={value.language} disabled={disabled}
-              onValueChange={language => edit({ language: language as Language })}>
-              <SelectTrigger id="language" size="sm"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {Object.entries(languages).map(([id, label]) =>
-                  <SelectItem key={id} value={id}>{t(label)}</SelectItem>)}
-              </SelectContent>
-            </Select>
+          <div className="appearance-options">
+            <div className="setting-row">
+              <label htmlFor="language" className="setting-label"><Languages aria-hidden />{t("显示语言")}</label>
+              <Select value={value.language} disabled={disabled}
+                onValueChange={language => edit({ language: language as Language })}>
+                <SelectTrigger id="language" size="sm"><SelectValue /></SelectTrigger>
+                <SelectContent position="popper">
+                  {Object.entries(languages).map(([id, label]) =>
+                    <SelectItem key={id} value={id}>{t(label)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            {windows && <div className="setting-row">
+              <label htmlFor="material" className="setting-label"><Layers2 aria-hidden />{t("窗口材质")}</label>
+              <Select value={value.material} disabled={disabled}
+                onValueChange={material => edit({ material: material as Material })}>
+                <SelectTrigger id="material" size="sm" aria-describedby={fallback ? "material-notice" : undefined}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  {Object.entries(materials).map(([id, label]) =>
+                    <SelectItem key={id} value={id}>{t(label)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>}
           </div>
+          {windows && fallback && <div className="material-notice" role="status" id="material-notice">{t(fallback)}</div>}
           <h2 className="setting-divider"><AppWindow aria-hidden="true" />{t(windows ? "窗口与启动" : "窗口")}</h2>
           <div className="setting-row">
             <label htmlFor="close-to-tray" className="setting-label"><PanelBottomClose aria-hidden="true" />{t("关闭时收起到托盘")}</label>
@@ -305,6 +324,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
             t(themes.find(item => item.value === backup.value.theme)!.label),
             t(backup.value.compact ? "紧凑" : "宽松"),
             t(languages[backup.value.language]),
+            t(materials[backup.value.material]),
             t(backup.value.closeToTray ? "关闭时收起到托盘" : "关闭时退出"),
           ].join(" · ")}</span>
           {t(backup.damaged ? "当前文件已损坏，恢复前会单独保留原件。"

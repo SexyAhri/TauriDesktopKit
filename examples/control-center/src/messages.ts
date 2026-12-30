@@ -330,4 +330,12 @@ export const english: Record<string, string> = {
   "托盘语言未能更新。": "Unable to change the tray language.",
   "外观同步失败。": "Could not sync appearance. ",
   "应用发生内部异常。": "The app encountered an internal error.",
+  "窗口材质": "Backdrop",
+  "云母": "Mica",
+  "实色": "Solid",
+  "亚克力": "Acrylic",
+  "此系统不支持所选背景，已使用实色。": "This system does not support the selected backdrop. Using a solid color.",
+  "高对比度模式下使用实色。": "High contrast uses a solid background.",
+  "系统透明效果已关闭，已使用实色。": "Transparency is turned off in Windows. Using a solid color.",
+  "无法应用系统背景，已使用实色。": "The backdrop is unavailable. Using a solid color.",
 }

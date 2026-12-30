@@ -182,6 +182,17 @@ fn reveal_editor(app: AppHandle) {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let context = {
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            if matches!(window.label.as_str(), "main" | "logs") {
+                window.transparent = true;
+            }
+        }
+        context
+    };
     instance::builder(|app, _, _| open(app))
         .setup(|app| {
             let events = Events {
@@ -261,6 +272,7 @@ fn main() {
             windows::open_log_window,
             windows::close_current_window,
             windows::window_appearance,
+            windows::apply_material,
             windows::set_log_pin,
             updates::update_status,
             updates::check_update,
@@ -280,7 +292,7 @@ fn main() {
             settings::save_preferences,
             hide_to_tray
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Desktop Kit 启动失败")
         .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { .. } => windows::flush(app),

@@ -1,3 +1,4 @@
+:root[lang="en-US"] { --kit-sidebar-width: 74px; }
 .wordmark, .app-identity h2 {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: 400;
@@ -116,7 +117,21 @@
 .preferences-tools { display: flex; align-items: center; gap: 2px; color: var(--muted-foreground); }
 #preview-backup { height: 28px; width: 28px; }
 .backup-summary { display: block; margin-bottom: 10px; color: var(--foreground); font-weight: 500; }
-#language { width: 146px; }
+.appearance-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr));
+  column-gap: clamp(18px, 4vw, 36px);
+}
+#language, #material { width: min(146px, 56%); }
+.material-notice { font-size: 12px; color: var(--muted-foreground); padding-bottom: 8px; }
+@media (forced-colors: none) {
+  :root[data-material] body, :root[data-material] .kit-shell { background: transparent; }
+  :root[data-material] .kit-panel, :root[data-material] body > #root:not(:has(.kit-shell)) {
+    background: color-mix(in srgb, var(--background) 86%, transparent);
+  }
+  :root[data-material] .kit-titlebar { background: color-mix(in srgb, var(--chrome) 58%, transparent); }
+  :root[data-material] .kit-nav { background: color-mix(in srgb, var(--rail) 72%, transparent); }
+}
 #save { min-width: 72px; height: 28px; font-size: 12px; padding: 0 12px; }
 #save:disabled { background: var(--muted); color: var(--muted-foreground); opacity: 1; }
 #about { user-select: text; }

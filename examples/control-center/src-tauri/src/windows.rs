@@ -8,6 +8,7 @@ use tauri_desktop_kit::{
     events::Topic,
     tray,
     window::{self, WindowLauncher},
+    window_effects::{self, Applied, Material},
     window_state::{MissingDisplay, WindowState},
 };
 
@@ -142,6 +143,7 @@ pub fn set_log_pin(window: WebviewWindow, enabled: bool) -> Result<(), CommandEr
 #[derive(Clone, Serialize)]
 pub struct Appearance {
     theme: Theme,
+    material: Material,
     language: super::settings::Language,
     compact: bool,
 }
@@ -150,10 +152,27 @@ impl From<&Preferences> for Appearance {
     fn from(value: &Preferences) -> Self {
         Self {
             theme: value.theme,
+            material: value.material,
             language: value.language,
             compact: value.compact,
         }
     }
+}
+
+#[tauri::command]
+pub fn apply_material(
+    window: WebviewWindow,
+    material: Material,
+    dark: bool,
+) -> Result<Applied, CommandError> {
+    if !matches!(window.label(), "main" | LOGS) {
+        return Err(CommandError::new(
+            "window.material.denied",
+            "此窗口不支持系统背景。",
+        ));
+    }
+    window_effects::apply(&window, material, dark)
+        .map_err(|_| CommandError::new("window.material", "无法应用系统背景，已使用实色。"))
 }
 
 #[tauri::command]

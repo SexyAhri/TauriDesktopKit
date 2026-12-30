@@ -4,21 +4,27 @@ import { listenToWindow } from "@tauri-desktop-kit/react-window"
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
 import { describe } from "./errors"
 import { useLanguage, type Language } from "./language"
+import { useMaterial, type Material } from "./useMaterial"
 
-type Saved = Appearance & { language: Language }
+type Saved = Appearance & { language: Language; material: Material }
 
 export function useWindowAppearance(target: "logs" | "clock") {
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [language, setLanguage] = useState<Language>("system")
   const messages = useLanguage(language)
+  const [background, setBackground] = useState<Saved>()
+  useMaterial(background?.material, background?.theme)
 
   useEffect(() => {
     let active = true
     let changed = false
     function apply(value: Saved) {
       setLanguage(value.language)
-      if (target === "logs") applyAppearance(value)
+      if (target === "logs") {
+        applyAppearance(value)
+        setBackground(value)
+      }
     }
     // Subscribe first. A delayed read may never overwrite a newer event.
     const subscription = listenToWindow<Saved>("appearance-changed", value => {

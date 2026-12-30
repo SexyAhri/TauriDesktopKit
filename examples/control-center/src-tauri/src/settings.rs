@@ -10,6 +10,7 @@ use tauri_desktop_kit::{
     errors::CommandError,
     settings::{Error, RestorePoint, SettingsFile, Snapshot, Value},
     window::ExitRequests,
+    window_effects::Material,
 };
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
@@ -37,6 +38,7 @@ pub enum Language {
 pub struct Preferences {
     pub theme: Theme,
     pub language: Language,
+    pub material: Material,
     pub close_to_tray: bool,
     pub compact: bool,
 }
@@ -46,6 +48,7 @@ impl Default for Preferences {
         Self {
             theme: Theme::System,
             language: Language::System,
+            material: Material::Solid,
             close_to_tray: true,
             compact: false,
         }
@@ -57,6 +60,14 @@ fn legacy(mut data: Value) -> Result<Value, &'static str> {
         .ok_or("expected preferences object")?
         .entry("language")
         .or_insert_with(|| Value::String("system".into()));
+    Ok(data)
+}
+
+fn with_material(mut data: Value) -> Result<Value, &'static str> {
+    data.as_object_mut()
+        .ok_or("expected preferences object")?
+        .entry("material")
+        .or_insert_with(|| Value::String("solid".into()));
     Ok(data)
 }
 
@@ -75,7 +86,7 @@ pub struct Settings {
 impl Settings {
     pub fn new(app: &AppHandle) -> std::io::Result<Self> {
         Ok(Self {
-            file: SettingsFile::for_app(app, "preferences.json", &[legacy])?,
+            file: SettingsFile::for_app(app, "preferences.json", &[legacy, with_material])?,
             close_to_tray: AtomicBool::new(false),
             editor: Mutex::new(Editor::default()),
         })
@@ -199,12 +210,17 @@ mod tests {
     fn reads_v1_preferences_without_changing_close_policy_or_touching_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("preferences.json");
-        let file = SettingsFile::<Preferences>::new(&path, &[legacy]);
+        let file = SettingsFile::<Preferences>::new(&path, &[legacy, with_material]);
         let raw = r#"{"closeToTray":false,"compact":true,"theme":"dark"}"#;
         std::fs::write(&path, raw).unwrap();
         let loaded = file.load().unwrap();
         assert!(loaded.value().theme == Theme::Dark && loaded.value().language == Language::System);
         assert!(loaded.value().compact && !loaded.value().close_to_tray);
+        assert_eq!(loaded.value().material, Material::Solid);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        std::fs::write(&path, r#"{"$kitVersion":1,"data":{"language":"en-US"}}"#).unwrap();
+        let migrated = file.load().unwrap();
+        assert_eq!(migrated.value().material, Material::Solid);
+        assert!(migrated.value().language == Language::English);
     }
 }
