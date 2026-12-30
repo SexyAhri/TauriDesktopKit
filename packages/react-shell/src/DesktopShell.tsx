@@ -9,6 +9,8 @@ export interface ShellPage<Key extends string = string> {
   icon?: ReactNode
   content: ReactNode
   keepMounted?: boolean
+  /** With keepMounted, wait for the first visit before mounting the content. */
+  mountOnEnter?: boolean
   position?: "end"
 }
 
@@ -30,6 +32,12 @@ function subscribe(change: () => void) {
   return () => narrow.removeEventListener("change", change)
 }
 const isNarrow = () => window.matchMedia(narrowQuery).matches
+
+function OnFirstVisit({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active)
+  useEffect(() => { if (active) setVisited(true) }, [active])
+  return active || visited ? children : null
+}
 
 export function DesktopShell<Key extends string>({
   value, onValueChange, pages, navigationLabel, renderTitlebar,
@@ -89,10 +97,12 @@ export function DesktopShell<Key extends string>({
             </TabsTrigger>
           ))}
         </TabsList>
-        {pages.map(({ id, keepMounted, content }) => (
+        {pages.map(({ id, keepMounted, mountOnEnter, content }) => (
           <TabsContent key={id} forceMount={keepMounted || undefined} hidden={value !== id} value={id}
             id={"panel-" + id} aria-labelledby={"nav-" + id} className="kit-panel">
-            {content}
+            {keepMounted && mountOnEnter
+              ? <OnFirstVisit active={value === id}>{content}</OnFirstVisit>
+              : content}
           </TabsContent>
         ))}
       </Tabs>
