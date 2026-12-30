@@ -31,13 +31,14 @@ overlay = [
     "windows-sys/Win32_System_Threading", "windows-sys/Win32_UI_WindowsAndMessaging",
     "windows-sys/Win32_UI_HiDpi", "windows-sys/Win32_UI_Shell",
 ]
-sqlite = ["dep:rusqlite"]
+paths = []
+sqlite = ["paths", "dep:rusqlite"]
 cache = ["sqlite"]
 tasks = ["dep:tokio", "tokio/rt-multi-thread", "tokio/time"]
 downloads = ["tasks", "dep:reqwest", "reqwest/native-tls", "reqwest/system-proxy"]
 tray = ["tauri/tray-icon"]
 single-instance = ["dep:tauri-plugin-single-instance"]
-preferences = ["dep:serde", "dep:serde_json", "dep:tempfile"]
+preferences = ["paths", "dep:serde", "dep:serde_json", "dep:tempfile"]
 window-state = ["preferences", "dep:windows-sys", "windows-sys/Win32_UI_WindowsAndMessaging"]
 global-shortcut = [
     "dep:windows-sys", "windows-sys/Win32_Foundation", "windows-sys/Win32_System_Threading",
@@ -58,7 +59,7 @@ files = [
 app-info = ["dep:serde"]
 autostart = ["dep:windows-registry"]
 errors = ["dep:serde"]
-diagnostics = ["errors", "dep:serde_json"]
+diagnostics = ["paths", "errors", "dep:serde_json"]
 updater = ["dep:tauri-plugin-updater", "dep:reqwest", "dep:tokio", "dep:serde", "dep:serde_json"]
 
 [dependencies]

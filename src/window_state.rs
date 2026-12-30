@@ -59,7 +59,9 @@ pub struct WindowState {
 impl WindowState {
     /// 从应用配置目录读取 window-state.json。读取失败时宿主可退回 fit_configured。
     pub fn for_app<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Self> {
-        let path = app.path().app_config_dir()?.join("window-state.json");
+        let path = crate::paths::Directory::Config
+            .resolve(app)?
+            .join("window-state.json");
         Ok(Self::load(PreferencesFile::new(path))?)
     }
 

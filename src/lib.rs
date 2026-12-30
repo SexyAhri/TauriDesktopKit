@@ -27,6 +27,8 @@ pub mod media;
 pub mod notification;
 #[cfg(feature = "overlay")]
 pub mod overlay;
+#[cfg(feature = "paths")]
+pub mod paths;
 #[cfg(feature = "preferences")]
 pub mod preferences;
 mod service_error;

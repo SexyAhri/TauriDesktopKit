@@ -9,7 +9,6 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::Manager;
 
 const CURRENT: &str = "events.jsonl";
 const PREVIOUS: &str = "events.previous.jsonl";
@@ -40,7 +39,7 @@ pub struct EventLog {
 
 impl EventLog {
     pub fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Self> {
-        Ok(Self::new(app.path().app_log_dir()?))
+        Ok(Self::new(crate::paths::Directory::Log.resolve(app)?))
     }
 
     pub fn new(directory: impl Into<PathBuf>) -> Self {

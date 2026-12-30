@@ -6,7 +6,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 #[derive(Debug)]
 pub struct Database(Connection);
@@ -14,13 +14,11 @@ pub struct Database(Connection);
 impl Database {
     /// 创建宿主的本机应用数据目录并定位单个数据库文件。
     pub fn path_for_app<R: Runtime>(app: &AppHandle<R>, filename: &str) -> io::Result<PathBuf> {
-        let path = Path::new(filename);
-        if path.file_name() != Some(path.as_os_str()) || filename.contains(['/', '\\', ':']) {
-            return Err(io::ErrorKind::InvalidInput.into());
+        let path = crate::paths::Directory::LocalData.file(app, filename)?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
         }
-        let dir = app.path().app_local_data_dir().map_err(io::Error::other)?;
-        fs::create_dir_all(&dir)?;
-        Ok(dir.join(path))
+        Ok(path)
     }
 
     /// 打开已有目录中的数据库，启用外键并在同一事务中完成所有待执行的升级。

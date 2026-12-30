@@ -1,6 +1,5 @@
 use serde::{de::DeserializeOwned, Serialize};
 use std::{fs, io, path::PathBuf};
-use tauri::Manager;
 use tempfile::NamedTempFile;
 
 /// 设置文件的位置。应用自行定义设置类型与默认值。
@@ -13,7 +12,9 @@ impl PreferencesFile {
     /// 使用当前应用独立配置目录中的 `preferences.json`。
     pub fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Self> {
         Ok(Self::new(
-            app.path().app_config_dir()?.join("preferences.json"),
+            crate::paths::Directory::Config
+                .resolve(app)?
+                .join("preferences.json"),
         ))
     }
 
