@@ -149,6 +149,9 @@
 #metadata dd { text-align: right; overflow-wrap: anywhere; }
 #updates { border-top: 1px solid var(--border); padding: var(--gap) 0; }
 .update-row, .update-actions { flex-wrap: wrap; }
+.update-policy { margin-bottom: 10px; }
+#update-policy { width: min(220px, 100%); }
+.update-notice { color: var(--warn); margin-bottom: 8px; font-size: 12px; overflow-wrap: anywhere; }
 .update-actions { margin-left: auto; justify-content: flex-end; }
 #update-status { flex: 1 1 150px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #update-status.error { color: var(--destructive); }

@@ -2,15 +2,21 @@ import { feedback as localize, useMessages } from "./language"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Download, RefreshCw } from "lucide-react"
-import { Button, Progress } from "@tauri-desktop-kit/react-ui"
+import {
+  Button, ConfirmDialog, Progress, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@tauri-desktop-kit/react-ui"
 import type { PreferenceModel } from "./Preferences"
 import { describe } from "./errors"
 
 type Phase = "idle" | "checking" | "current" | "available" | "downloading" | "ready"
   | "installing" | "cancelled" | "failed"
 
+const policies = { manual: "仅手动检查", check: "启动时检查", download: "启动时检查并下载" }
 type Status = {
   phase: Phase
+  loading: boolean
+  policy: keyof typeof policies | null
+  notice?: { code: string; message: string }
   version?: string
   notes?: string
   downloaded?: number
@@ -45,13 +51,15 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
   const [state, setState] = useState<Status | null>(null)
   const [pending, setPending] = useState<keyof typeof actions>()
   const [cancelling, setCancelling] = useState(false)
+  const [policyBusy, setPolicyBusy] = useState(false)
+  const [policyError, setPolicyError] = useState("")
   const [confirming, setConfirming] = useState(false)
   const [readError, setReadError] = useState("")
   const [actionError, setActionError] = useState("")
   const [mismatch, setMismatch] = useState<PreferenceModel["saved"]>()
   const reloadRequired = !!mismatch && prefs.saved === mismatch
   const request = useRef(0)
-  const phase = pending ? actions[pending] : state?.phase
+  const phase = pending ? actions[pending] : state?.loading && state.phase === "idle" ? "loading" : state?.phase
   const running = phase === "checking" || phase === "downloading"
   const installing = phase === "installing"
   const blocked = prefs.phase !== "ready" || prefs.dirty || reloadRequired || unsavedText
@@ -73,7 +81,7 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
     return () => { request.current++ }
   }, [read])
   useEffect(() => {
-    if ((!running && !installing) || readError) return
+    if ((!running && !installing && !state?.loading) || readError) return
     const timer = window.setTimeout(read, 250)
     return () => clearTimeout(timer)
   }, [read, running, installing, readError, state])
@@ -81,6 +89,20 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
   useEffect(() => {
     if (!active || blocked || phase !== "ready") setConfirming(false)
   }, [active, blocked, phase])
+
+  async function changePolicy(policy: string) {
+    if (policyBusy || !Object.hasOwn(policies, policy)) return
+    setPolicyBusy(true)
+    setPolicyError("")
+    try {
+      await invoke("set_update_policy", { policy })
+    } catch (reason) {
+      setPolicyError(describe(reason))
+    } finally {
+      await read()
+      setPolicyBusy(false)
+    }
+  }
 
   async function run(command: keyof typeof actions) {
     if (pending || cancelling) return
@@ -152,12 +174,13 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
     : prefs.phase === "unreadable" ? t("请先返回常规页重新读取设置。")
     : t("请先保存设置，更新包将保留。")
   const labels = {
+    loading: t("正在验证本地更新包…"),
     idle: t("应用更新"),
     checking: t("正在检查更新…"),
     current: t("已是最新版本"),
     available: version ? t("发现新版本 {version}", { version }) : t("发现新版本"),
     downloading: t("正在下载 {totals}", { totals }),
-    ready: blocked ? waiting : confirming ? t("安装将关闭应用并重新启动。") : t("{version} 已通过签名验证", { version: version || t("更新包") }),
+    ready: blocked ? waiting : t("{version} 已通过签名验证", { version: version || t("更新包") }),
     installing: t("正在安装更新…"),
     discarding: t("正在放弃更新…"),
     cancelled: t("已取消更新"),
@@ -166,6 +189,20 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
 
   return (
     <section id="updates" aria-label={t("应用更新")}>
+      <div className="update-row update-policy">
+        <label htmlFor="update-policy">{t("更新方式")}</label>
+        <Select value={state.policy ?? "manual"} disabled={!state.policy || policyBusy || installing || state.loading}
+          onValueChange={changePolicy}>
+          <SelectTrigger id="update-policy" size="sm"><SelectValue /></SelectTrigger>
+          <SelectContent position="popper">
+            {Object.entries(policies).map(([key, text]) => <SelectItem value={key} key={key}>{t(text)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      {(policyError || !state.policy) && <div role="alert" className="update-notice">
+        {localize(t, policyError) || t("更新设置无法读取，暂时只允许手动检查。")}
+      </div>}
+      {state.notice && <div role="alert" className="update-notice">{localize(t, describe(state.notice))}</div>}
       <div className="update-row">
         <div id="update-status" className={error ? "error" : ""} role="status">
           {localize(t, error) || (cancelling ? t("正在取消…") : labels[phase])}
@@ -176,7 +213,7 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
               <RefreshCw />{phase === "idle" ? t("检查更新") : t("重新检查")}
             </Button>
           )}
-          {phase === "available" && (
+          {phase === "available" && !state.loading && (
             <>
               <Button variant="ghost" size="sm" id="update-discard" onClick={() => run("discard_update")}>
                 {t("暂不更新")}
@@ -191,7 +228,7 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
               {t("取消")}
             </Button>
           )}
-          {ready && !confirming && (
+          {ready && !state.loading && (
             <>
               <Button variant="ghost" size="sm" id="update-discard" onClick={() => run("discard_update")}>
                 {t("放弃更新")}
@@ -211,16 +248,12 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
               </Button>
             </>
           )}
-          {ready && confirming && (
-            <>
-              <Button variant="outline" size="sm" id="update-dismiss" autoFocus
-                onClick={() => setConfirming(false)}>{t("暂不安装")}</Button>
-              <Button size="sm" id="update-confirm" aria-describedby="update-status"
-                disabled={blocked} onClick={() => run("install_update")}>{t("确认安装并重启")}</Button>
-            </>
-          )}
         </div>
       </div>
+      <ConfirmDialog open={confirming && ready && !blocked} title={t("安装 {version}？", { version })}
+        description={t("安装将关闭应用并重新启动。")} cancelLabel={t("暂不安装")}
+        confirmLabel={t("确认安装并重启")} onCancel={() => setConfirming(false)}
+        onConfirm={() => run("install_update")} />
       {phase === "downloading" && (
         <Progress id="update-progress" aria-label={t("下载进度")} value={progress} />
       )}

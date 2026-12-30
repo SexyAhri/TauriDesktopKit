@@ -9,7 +9,7 @@ commands.allow = [
     "confirm_exit", "reveal_editor", "list_displays", "move_to_display",
     "preview_preferences", "restore_preferences", "set_tray_language",
     "save_preferences", "hide_to_tray", "open_log_window", "update_status",
-    "check_update", "download_update", "cancel_update", "discard_update", "install_update",
+    "check_update", "download_update", "cancel_update", "discard_update", "install_update", "set_update_policy",
 ]
 
 [[permission]]

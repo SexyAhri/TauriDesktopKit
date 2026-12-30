@@ -227,6 +227,7 @@ fn main() {
             events.record(Level::Info, "app.start", "应用已启动");
             app.manage(updates::Updates::register(app.handle(), &events));
             app.manage(events);
+            app.state::<updates::Updates>().launch(app.handle());
             app.manage(window::ExitRequests::default());
             app.manage(windows::Windows::new(app.handle()));
             app.manage(text::Tools::default());
@@ -299,6 +300,7 @@ fn main() {
             windows::apply_material,
             windows::set_log_pin,
             updates::update_status,
+            updates::set_update_policy,
             updates::check_update,
             updates::download_update,
             updates::cancel_update,
