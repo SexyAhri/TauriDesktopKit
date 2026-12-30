@@ -1,0 +1,144 @@
+html:has(#clock-face), body:has(#clock-face), #root:has(> #clock-face) {
+  background: transparent;
+  overflow: hidden;
+}
+html:has(#clock-face) { color-scheme: only light; }
+#clock-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 14px;
+}
+#clock-face:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.overlay-face {
+  color-scheme: light dark;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  justify-content: flex-end;
+  width: 228px;
+  height: 68px;
+  border-radius: 14px;
+  background: light-dark(#faf5e9, #172932);
+  color: light-dark(#173f3f, #f8f3e7);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#clock-face .overlay-face { width: 100%; height: 100%; }
+.overlay-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 15%, transparent);
+}
+.overlay-landscape {
+  position: absolute;
+  inset: 0 43% 0 0;
+  mask-image: linear-gradient(to right, black 54%, transparent 100%);
+}
+.overlay-face time {
+  width: 55%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 5px;
+}
+.overlay-time {
+  font-family: "Times New Roman", Georgia, serif;
+  font-size: 32px;
+  letter-spacing: -.035em;
+}
+.overlay-time small { font-size: 18px; letter-spacing: 0; }
+.overlay-day {
+  display: flex;
+  gap: 9px;
+  padding-bottom: 3px;
+  font-size: 11px;
+  color: light-dark(#53615e, #c0d1d0);
+}
+
+.overlay-settings { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.overlay-scroll { flex: 1; min-height: 0; padding: var(--gap) var(--side); overflow: auto; }
+.overlay-header, .overlay-toggle, .overlay-position-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.overlay-header { padding-bottom: var(--gap); }
+.overlay-toggle { gap: 14px; }
+.overlay-placement {
+  display: grid;
+  grid-template-columns: minmax(238px, 1fr) minmax(0, 1fr);
+  gap: clamp(18px, 5vw, 42px);
+  padding-block: var(--gap);
+  margin-bottom: 4px;
+  border-block: 1px solid var(--border);
+}
+.overlay-fields { display: grid; gap: var(--gap); }
+.overlay-fields .kit-segments, #overlay-display, .overlay-anchors { margin-top: 8px; }
+#overlay-display { width: 100%; font-size: 12px; box-shadow: none; }
+#overlay-display [data-slot="select-value"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.overlay-placement > div:last-child { display: flex; flex-direction: column; }
+.overlay-position-label span:last-child { font-size: 12px; color: var(--muted-foreground); }
+.overlay-anchors {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, 1fr);
+  gap: 4px;
+  min-height: 102px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--chrome);
+  color: var(--muted-foreground);
+}
+.overlay-anchors > svg { grid-area: 2 / 2; place-self: center; width: 17px; color: var(--input); }
+.overlay-anchors label { position: relative; display: grid; place-items: center; border-radius: 5px; }
+.overlay-anchors label > svg { width: 15px; height: 15px; }
+.overlay-anchors [role="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.overlay-anchors label:hover:has([data-state="unchecked"]:enabled) { background: var(--card); color: var(--foreground); }
+.overlay-anchors label:has([data-state="checked"]) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.overlay-anchors label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
+.overlay-settings label:not(:has(:disabled)) { cursor: pointer; }
+.overlay-settings .setting-label small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+#overlay-status { text-align: left; }
+#overlay-reset { font-size: 12px; height: 28px; font-weight: 400; margin-right: -9px; }
+#overlay-reset svg { width: 15px; height: 15px; }
+
+@media (max-width: 505px) {
+  .overlay-placement { grid-template-columns: 1fr; gap: var(--gap); }
+  .overlay-fields { gap: 10px; }
+  .overlay-fields .kit-segments, #overlay-display, .overlay-anchors { margin-top: 4px; }
+}
+@media (max-width: 390px) {
+  .overlay-toggle { gap: 7px; }
+  .overlay-toggle > span > span { display: none; }
+}
+@media (max-height: 480px) {
+  .overlay-scroll { --gap: 10px; --row: 42px; }
+}

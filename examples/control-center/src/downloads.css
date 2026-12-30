@@ -1,0 +1,125 @@
+.downloads, .download-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.downloads button { font-size: 12px; height: 28px; font-weight: 400; }
+.downloads button svg, .download-usage svg { width: 15px; height: 15px; }
+.downloads button[data-variant="outline"] { box-shadow: none; }
+.downloads button[data-variant="ghost"]:hover { color: var(--primary); }
+.download-bar, .download-input, .download-list li[data-repo], .download-usage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.download-bar {
+  padding: clamp(10px, var(--gap), 16px) var(--side);
+  border-bottom: 1px solid var(--border);
+}
+.download-input {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--card);
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  cursor: text;
+}
+.download-input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 2px var(--accent); }
+#download-repo {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  outline: none;
+  color: var(--foreground);
+  user-select: text;
+}
+#download-repo::placeholder { color: var(--muted-foreground); }
+#download-start { height: 30px; }
+#download-start:disabled { opacity: 1; color: var(--muted-foreground); background: var(--muted); }
+.download-message { margin: 9px var(--side) 0; font-size: 12px; overflow-wrap: anywhere; }
+.download-error { color: var(--destructive); user-select: text; }
+.download-list, #download-body {
+  min-height: 0;
+  flex: 1;
+  padding: 0 var(--side);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.download-list li[data-repo] {
+  padding: max(9px, calc(var(--gap) * .7)) 0;
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+}
+.download-list li[data-repo] > svg { width: 18px; height: 18px; flex: none; color: var(--brass); margin-right: 8px; }
+.download-item { flex: 1; min-width: 0; margin-right: 6px; }
+.download-name {
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.download-detail, .download-usage, .download-file {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.download-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.download-item [data-slot="progress"] { height: 4px; margin-top: 7px; }
+.download-list [data-action="read"] { color: var(--primary); }
+.download-list [data-action="retry"] { color: var(--muted-foreground); }
+.download-list [data-action="retry"]:not(:first-of-type) { width: 28px; }
+.download-empty {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.download-empty > svg { width: 28px; height: 28px; color: var(--brass); margin-bottom: 4px; }
+.downloads .kit-actions, .download-usage { gap: 6px; }
+#download-cache-clear, #download-history-clear { padding-inline: 8px; color: var(--muted-foreground); }
+#download-history-clear:hover, #download-confirm { color: var(--destructive); }
+#download-question { font-size: 12px; }
+#download-back { margin-left: -9px; }
+#download-body {
+  padding-block: var(--gap);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#download-body:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (max-width: 450px) {
+  .download-bar { gap: 8px; }
+  .download-input { padding-inline: 7px; gap: 7px; }
+  #download-repo { padding-left: 7px; font-size: 12px; }
+  #download-start { padding-inline: 8px; }
+  .download-list li[data-repo] > svg { display: none; }
+  .download-list li[data-repo] { gap: 2px; }
+  .download-list button:has(svg) { padding-inline: 6px; }
+  .download-detail { gap: 0 8px; font-size: 11px; }
+  .download-usage { font-size: 11px; }
+  .downloads .kit-actions { gap: 4px; }
+  #download-cache-clear, #download-history-clear { padding-inline: 6px; }
+}

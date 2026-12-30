@@ -1,0 +1,52 @@
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@tauri-desktop-kit/theme/tailwind.css";
+@import "@tauri-desktop-kit/react-ui/styles.css";
+@import "@tauri-desktop-kit/react-shell/styles.css";
+
+@source "./";
+@source "../node_modules/@tauri-desktop-kit/react-ui/src";
+@source "../node_modules/@tauri-desktop-kit/react-shell/src";
+
+@theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+
+:root {
+  --background: light-dark(#fbfaf6, #1c252a);
+  --chrome: light-dark(#f3f1ea, #182025);
+  --rail: light-dark(#eeece5, #151d22);
+  --card: light-dark(#fffefa, #2b373c);
+  --foreground: light-dark(#28383b, #e8ebe6);
+  --muted-foreground: light-dark(#5c686b, #abbabf);
+  --border: light-dark(#ddddd4, #374348);
+  --input: light-dark(#b4bcb7, #58676a);
+  --muted: light-dark(#ecebe4, #141d22);
+  --primary: light-dark(#205f58, #a2d7c3);
+  --primary-foreground: light-dark(#fffdf4, #15342d);
+  --brass: light-dark(#94652d, #e5bb83);
+  --accent: light-dark(#dfe8df, #253a39);
+  --warn: light-dark(#83530d, #f7c682);
+  --destructive: light-dark(#a22d34, #ffb2b8);
+  --gap: 20px;
+  --side: max(clamp(16px, 4.4vw, 36px), (100vw - 878px) / 2);
+  --row: 55px;
+}
+:root.compact { --gap: 13px; --side: max(min(4vw, 24px), (100vw - 878px) / 2); --row: 44px; }
+
+@layer base {
+  * { @apply border-border; scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
+  body { @apply bg-background font-sans text-foreground; font-size: 13px; user-select: none; overflow: hidden; }
+  .lucide { stroke-width: 1.65; }
+  #root { height: 100dvh; display: flex; flex-direction: column; }
+  button:enabled, [role="option"], label[for] { cursor: pointer; }
+  [hidden] { display: none !important; }
+}
+@media (max-width: 560px) {
+  :root { --gap: 12px; --row: 42px; }
+  :root.compact { --gap: 8px; --row: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

@@ -1,0 +1,174 @@
+use super::{Events, Preferences, Settings, Theme, TRAY};
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
+use tauri_desktop_kit::{
+    diagnostics::Level,
+    errors::CommandError,
+    tray,
+    window::{self, WindowLauncher},
+    window_state::WindowState,
+};
+
+const LOGS: &str = "logs";
+
+pub struct Windows {
+    layouts: Option<WindowState>,
+    logs: WindowLauncher,
+}
+
+impl Windows {
+    pub fn new(app: &AppHandle) -> Self {
+        let layouts = WindowState::for_app(app)
+            .map_err(|_| {
+                app.state::<Events>().record(
+                    Level::Warn,
+                    "window.layout.read",
+                    "无法读取窗口布局，已保留原文件并使用默认位置。",
+                );
+            })
+            .ok();
+        Self {
+            layouts,
+            logs: WindowLauncher::new(LOGS),
+        }
+    }
+
+    pub fn prepare(&self, win: &WebviewWindow) -> tauri::Result<window::ShowState> {
+        fn initial(win: &WebviewWindow, margin: u32) -> tauri::Result<()> {
+            if win.label() == LOGS {
+                if let Some(main) = win.get_webview_window("main") {
+                    return window::fit_configured_beside(win, &main, margin, 8);
+                }
+            }
+            window::fit_configured(win, margin)
+        }
+        if let Some(layouts) = &self.layouts {
+            if let Ok(state) = layouts.restore_with(win, 16, initial) {
+                return Ok(state);
+            }
+            win.state::<Events>().record(
+                Level::Warn,
+                "window.layout.restore",
+                "无法恢复窗口布局，已使用默认位置。",
+            );
+        }
+        initial(win, 16)?;
+        Ok(window::ShowState::Normal)
+    }
+}
+
+pub fn flush(app: &AppHandle) {
+    if let Some(windows) = app.try_state::<Windows>() {
+        if windows
+            .layouts
+            .as_ref()
+            .is_some_and(|layouts| layouts.flush().is_err())
+        {
+            app.state::<Events>().record(
+                Level::Warn,
+                "window.layout.write",
+                "未能保存窗口布局，请检查配置目录的写入权限。",
+            );
+        }
+    }
+}
+
+pub fn on_event(win: &Window, event: &WindowEvent) {
+    if !matches!(event, WindowEvent::CloseRequested { .. }) {
+        return;
+    }
+    let app = win.app_handle();
+    flush(app);
+    if win.label() != "main" {
+        return;
+    }
+    let close_to_tray = win
+        .try_state::<Settings>()
+        .is_some_and(|settings| settings.close_to_tray.load(Ordering::Relaxed));
+    if close_to_tray && app.tray_by_id(TRAY).is_some() {
+        if tray::hide_on_close(win, event, TRAY).is_ok() {
+            return;
+        }
+        app.state::<Events>()
+            .report(CommandError::new("tray.close", "关闭时无法收起到托盘。"));
+    }
+    // 主窗决定进程寿命，记录窗即使置顶也不能阻止退出。
+    app.exit(0);
+}
+
+#[tauri::command]
+pub async fn open_log_window(
+    app: AppHandle,
+    windows: State<'_, Windows>,
+) -> Result<(), CommandError> {
+    windows
+        .logs
+        .open(&app, |win| windows.prepare(win))
+        .await
+        .map_err(|_| {
+            app.state::<Events>().report(CommandError::new(
+                "window.logs.open",
+                "无法打开运行记录窗口，请重试。",
+            ))
+        })
+}
+
+#[tauri::command]
+pub async fn close_current_window(window: WebviewWindow) -> Result<(), CommandError> {
+    // 关闭主窗可能导致进程退出，只允许关闭发出请求的窗口。
+    window
+        .close()
+        .map_err(|_| CommandError::new("window.close", "无法关闭窗口，请重试。"))
+}
+
+#[tauri::command]
+pub fn set_log_pin(window: WebviewWindow, enabled: bool) -> Result<(), CommandError> {
+    if window.label() != LOGS {
+        return Err(CommandError::new(
+            "window.pin.denied",
+            "仅运行记录窗口可以置顶。",
+        ));
+    }
+    window
+        .set_always_on_top(enabled)
+        .map_err(|_| CommandError::new("window.pin", "无法切换置顶，请重试。"))
+}
+
+#[derive(Clone, Serialize)]
+pub struct Appearance {
+    theme: Theme,
+    compact: bool,
+}
+
+impl From<&Preferences> for Appearance {
+    fn from(value: &Preferences) -> Self {
+        Self {
+            theme: value.theme,
+            compact: value.compact,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn window_appearance(settings: State<'_, Settings>) -> Result<Appearance, CommandError> {
+    let saved: Preferences = settings
+        .file
+        .load()
+        .map_err(|_| CommandError::new("preferences.read", "请检查偏好文件后重试。"))?;
+    Ok(Appearance::from(&saved))
+}
+
+pub fn sync_appearance(app: &AppHandle, preferences: &Preferences) {
+    if app.get_webview_window(LOGS).is_some()
+        && app
+            .emit_to(LOGS, "appearance-changed", Appearance::from(preferences))
+            .is_err()
+    {
+        app.state::<Events>().record(
+            Level::Warn,
+            "window.appearance",
+            "运行记录窗口外观同步失败，请重新打开。",
+        );
+    }
+}

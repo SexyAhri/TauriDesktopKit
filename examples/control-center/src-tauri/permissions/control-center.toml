@@ -1,0 +1,40 @@
+[[permission]]
+identifier = "common-actions"
+commands.allow = ["recent_events", "close_current_window"]
+
+[[permission]]
+identifier = "control-center"
+commands.allow = [
+    "application_info", "startup_enabled", "set_startup", "load_preferences",
+    "save_preferences", "hide_to_tray", "open_log_window", "update_status",
+    "check_update", "download_update", "cancel_update", "discard_update", "install_update",
+]
+
+[[permission]]
+identifier = "text-tools"
+commands.allow = [
+    "text_shortcut", "set_text_shortcut", "paste_text", "copy_text",
+    "open_text", "save_text", "set_text_drop_enabled", "take_text_drop",
+]
+
+[[permission]]
+identifier = "downloads"
+commands.allow = [
+    "downloads_status", "start_download", "cancel_download", "read_download",
+    "save_download", "clear_download_cache", "remove_downloads",
+]
+
+[[permission]]
+identifier = "overlay"
+commands.allow = ["overlay_status", "set_overlay"]
+
+[[permission]]
+identifier = "sound"
+commands.allow = [
+    "current_media", "control_media", "audio_devices",
+    "adjust_output", "start_spectrum", "stop_spectrum",
+]
+
+[[permission]]
+identifier = "log-window"
+commands.allow = ["window_appearance", "set_log_pin"]

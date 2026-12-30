@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Desktop Kit",
+  "identifier": "dev.tauridesktopkit.controlcenter",
+  "version": "0.9.0",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1422",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Desktop Kit", "visible": false, "decorations": false, "width": 720, "height": 550, "minWidth": 340, "minHeight": 400 },
+      { "label": "logs", "title": "运行记录", "create": false, "visible": false, "decorations": false, "width": 560, "height": 480, "minWidth": 340, "minHeight": 320 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk=' 'sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'",
+      "capabilities": [{
+        "identifier": "control-center-window",
+        "windows": ["main", "logs"],
+        "permissions": [
+          "common-actions",
+          "core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize",
+          "core:window:allow-minimize", "core:window:allow-is-maximized",
+          "core:window:allow-toggle-maximize"
+        ]
+      }, {
+        "identifier": "main-actions",
+        "windows": ["main"],
+        "permissions": ["control-center", "text-tools", "downloads", "overlay", "sound", "core:event:allow-listen", "core:event:allow-unlisten"]
+      }, {
+        "identifier": "log-actions",
+        "windows": ["logs"],
+        "permissions": [
+          "log-window", "core:window:allow-is-always-on-top",
+          "core:event:allow-listen", "core:event:allow-unlisten"
+        ]
+      }]
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

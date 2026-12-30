@@ -5,6 +5,11 @@ edition = "2021"
 publish = false
 description = "Composable desktop services for independent Tauri 2 applications"
 
+[workspace]
+members = ["examples/control-center/src-tauri"]
+default-members = ["."]
+resolver = "2"
+
 [features]
 default = []
 media = [
