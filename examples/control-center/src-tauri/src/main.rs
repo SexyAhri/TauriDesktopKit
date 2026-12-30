@@ -53,6 +53,7 @@ struct Events {
 struct RecentEvents {
     entries: Vec<Entry>,
     write_failed: bool,
+    copy_supported: bool,
 }
 
 impl Events {
@@ -89,7 +90,28 @@ fn recent_events(events: State<'_, Events>) -> Result<RecentEvents, CommandError
     Ok(RecentEvents {
         entries,
         write_failed: events.write_failed.load(Ordering::Relaxed),
+        copy_supported: cfg!(windows),
     })
+}
+
+// The secondary window may export a matching log entry only. It does not
+// receive the main editor's general clipboard or filesystem permissions.
+fn log_payload(entries: &[Entry], requested: &Entry) -> Result<String, CommandError> {
+    let record = entries
+        .iter()
+        .find(|item| *item == requested)
+        .ok_or(CommandError::new(
+            "log.stale",
+            "这条记录已过期，请刷新后重试。",
+        ))?;
+    serde_json::to_string_pretty(record)
+        .map_err(|_| CommandError::new("log.export", "无法导出这条记录。"))
+}
+
+#[tauri::command]
+async fn copy_log_entry(events: State<'_, Events>, entry: Entry) -> Result<(), CommandError> {
+    let data = recent_events(events)?;
+    text::copy_text(log_payload(&data.entries, &entry)?).await
 }
 
 fn startup_error(error: std::io::Error) -> CommandError {
@@ -283,6 +305,7 @@ fn main() {
             updates::discard_update,
             updates::install_update,
             recent_events,
+            copy_log_entry,
             startup_enabled,
             set_startup,
             settings::load_preferences,
@@ -304,4 +327,25 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_export_is_lossless_and_rejects_modified_or_stale_input() {
+        let mut item = Entry {
+            timestamp_ms: 1,
+            level: Level::Info,
+            code: "app.start".into(),
+            message: "应用已启动".into(),
+        };
+        let recent = [item.clone()];
+        let text = log_payload(&recent, &item).unwrap();
+        assert_eq!(serde_json::from_str::<Entry>(&text).unwrap(), item);
+        assert!(log_payload(&[], &item).is_err());
+        item.message.push('!');
+        assert!(log_payload(&recent, &item).is_err());
+    }
 }

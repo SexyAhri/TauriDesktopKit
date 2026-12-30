@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "common-actions"
-commands.allow = ["recent_events", "close_current_window", "apply_material"]
+commands.allow = ["recent_events", "copy_log_entry", "close_current_window", "apply_material"]
 
 [[permission]]
 identifier = "control-center"

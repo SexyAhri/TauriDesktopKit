@@ -163,17 +163,11 @@
   #update-progress[data-state="indeterminate"] > * { animation: none; transform: translateX(75%) !important; }
 }
 
-@media (max-width: 640px) {
-  .log-toolbar .latest-label { display: none; }
-}
 @media (max-width: 560px) {
   .appearance-editor { margin-top: 10px; }
   .desktop-preview { height: 132px; }
   #general .kit-segments { margin-top: 6px; }
   .kit-segments label { min-height: 28px; gap: 5px; }
-  .log-toolbar { gap: 4px; }
-  .log-toolbar button:not(#log-filter) { padding-inline: 8px; }
-  #open-log-window span { display: none; }
   .update-actions { gap: 6px; }
   #metadata div { grid-template-columns: 72px minmax(0,1fr); gap: 6px; }
 }
@@ -216,9 +210,7 @@
 @media (max-width: 400px) {
   #kit-nav { gap: 1px; padding-inline: 4px; }
   #kit-nav [role="tab"] { gap: 3px; padding-inline: 1px; }
-  .log-toolbar:has(#open-log-window) #refresh span { display: none; }
   #preferences footer:has(#status:not(:empty)) #hide span { display: none; }
-  #log-total { text-wrap: balance; }
 }
 @media (max-width: 440px) {
   #kit-nav [role="tab"] svg { display: none; }
