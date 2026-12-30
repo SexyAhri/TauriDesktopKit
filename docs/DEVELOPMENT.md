@@ -58,6 +58,19 @@ node qa/consumers.mjs "$run/screens"
 - 热键注销只等待消息线程，采集线程停机后回收，单实例先于其他插件注册。普通窗口记录与浮窗分别管理。任务丢弃、进度倒退、下载上限、取消竞争、更新会话中断和浮窗加载取消均有回归测试。
 - `window::ExitRequests` 在编辑器初始化时绑定定向通道。窗口是否收起、触发确认或真正退出由应用决定。主窗重载时清掉旧通道。只有当前主窗拥有确认退出权限。强制结束进程或系统断电不受此保护。
 
+## 安装包与更新演练
+
+在 Windows x64 上安装控制中心和 QA 依赖后执行。第一条测试依赖已构建的前端和可交互的 WebView2。第二条从源码构建优化版及 NSIS，首次构建需要下载 Tauri 的 NSIS 工具。
+
+~~~powershell
+node qa/updates.mjs
+node qa/installer.mjs
+~~~
+
+- 两个脚本均创建一次性测试密钥并在结束时删除私钥。`updates.mjs` 只在回环地址提供签名文本，验证手动与启动策略、取消、断网、旧版本、验签错误、未保存工作、离线恢复及损坏缓存。它会打开确认框并取消。
+- `installer.mjs` 在构建目录的 `qa-installer-*` 下生成仅供测试的分发物。检查应用版本、安装范围、禁止降级、中英文、内嵌更新源与公钥。单独签名后，使用和应用相同的插件解析 `latest.json`，对安装包验签，再对改动了一个字节的内存副本检查拒绝结果。不会执行安装器。禁止分发本地测试包。
+- 控制中心采用 Windows x64 按用户安装，更新下载完整安装包。一次本地比较以 v1.1.0 源码重建的 NSIS 为基准，对 1.8 阶段的安装包使用 bsdiff4 1.4.4。新版 4,096,421 字节，差分 4,052,993 字节，节省 1.06%，应用补丁后逐字节相同。单独 EXE 的差分节省 88.36%，需要另一套替换和失败恢复流程。尺寸随版本和工具链变化。当前保留安装包验签及 NSIS 交接。
+
 ## 发布稳定版本
 
 1. 确认根目录的 `package.json` 版本及接入说明已更新。运行上面的测试，再用下面的命令本地试打包。目标应是尚未创建的目录。
@@ -65,6 +78,7 @@ node qa/consumers.mjs "$run/screens"
 ~~~powershell
 $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
 ./.github/scripts/package-release.ps1 -Destination .\artifacts\$tag -Tag $tag
+./.github/scripts/package-windows.ps1 -Destination .\artifacts\$tag -Tag $tag
 ~~~
 
 2. 在准备发布的主分支提交上创建带注释的 Git 标签，标签格式为 `v主版本.次版本.修订号`。先核实版本尚未发布，再推送该标签。
@@ -74,15 +88,21 @@ git tag -a $tag -m "TauriDesktopKit $tag"
 git push origin "refs/tags/$tag"
 ~~~
 
-3. 标签推送触发只读检查。工作流会核对标签与脚手架版本，打包 tgz，再从该 tgz 实际导出底座、验证许可和 Cargo 清单、生成 ZIP 与 `SHA256SUMS.txt`。Windows 构建、测试全部通过后，独立发布任务才会取得仓库内容写权限，复核校验值并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
-4. 核对发布页的两个附件和校验文件。已分发的标签应保持不动，修正代码时发布新的修订号。
+3. 标签推送触发只读检查。工作流核对版本，打包脚手架，从 tgz 导出底座、核验许可和 Cargo 清单、生成 ZIP，并构建控制中心的 EXE 与 NSIS。Windows 测试通过后，独立发布任务才取得仓库内容写权限，复核 `SHA256SUMS.txt` 并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
+4. 默认提供上述四个附件和校验文件。可选更新签名另附 `latest.json` 与 `-setup.exe.sig`。请在隔离设备核对全新安装、覆盖升级、启动、用户数据和卸载。已分发的标签应保持不动。
+
+### 启用签名更新与回滚
+
+仅在受保护的发布标签上启用。仓库变量 `DESKTOP_KIT_UPDATE_PUBLIC_KEY` 填 Tauri 公钥文件的完整文本，机密 `TAURI_SIGNING_PRIVATE_KEY` 填私钥文件内容，`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 填对应口令。普通分支、拉取请求及手动运行不签名。发布标签配置公钥后，缺少签名材料或验签失败将终止发布。未配置公钥时控制中心不包含此更新源。构建和验证步骤都不接收签名机密。该签名用于 Tauri 更新器，Windows Authenticode 需由发布者另行安排。
+
+更新源是当前仓库 `releases/latest/download/latest.json`，安装包指向特定版本。自有产品应使用自己的发布源和密钥。若已发布版本出现回归，先停止提供问题包，基于最近验证通过的代码保留必要的数据兼容迁移，使用**高于已分发版本**的修订号重新构建和签名。验证从问题版本与上一稳定版本升级时均保留数据，再发布修复版。离线已缓存的问题包仍需用户主动放弃，撤下线上清单不会撤销本地有效签名。不要重写标签、覆盖同版本包、允许降级或跳过验签。
 
 ## 实机验收
 
 交互式 Windows 环境可单独执行以下命令。它会读取实际音频端点并短时注册一个空闲组合键，测试结束时释放。
 
 ~~~powershell
-cargo test --locked -p tauri-desktop-kit --all-features -- --ignored --test-threads=1
+cargo test --locked -p tauri-desktop-kit --all-features -- --ignored --skip updater::tests::release_bundle --test-threads=1
 ~~~
 
 需要修改图形界面时，在真实 WebView2 中分别测试常规桌面宽度和最小窗口。按改动涉及的模块核查以下行为。
@@ -104,6 +124,7 @@ cargo test --locked -p tauri-desktop-kit --all-features -- --ignored --test-thre
 | 位置 | 文件 | 用途 |
 | --- | --- | --- |
 | 漫游配置 | `preferences.json`、`window-state.json` | 偏好与窗口布局 |
+| 漫游配置和缓存 | `update-policy.json`、`pending-update.bin` | 仅配置更新源后使用。分别保存启动策略与完整更新包 |
 | 本地数据 | `downloads.sqlite3` | 最近 20 条下载记录。正文缓存最多 8 MiB、保留 7 天，每份最多 1 MiB |
 | 本地数据 | `logs/events.jsonl`、`logs/events.previous.jsonl` | 当前和上一份运行日志，每份最多 256 KiB |
 

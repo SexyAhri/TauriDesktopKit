@@ -12,7 +12,7 @@
 | [下载与取消任务](#下载与取消任务) | `tasks`、`downloads` | `downloads` 启用 `tasks` |
 | [控制媒体和输出设备](#控制媒体和输出设备) | `media`、`audio` | |
 | [分析输出频谱](#分析输出频谱) | `capture`、`spectrum` | `capture` 启用 `spectrum` |
-| [检查并安装签名更新](#检查并安装签名更新) | `updater` | 宿主配置插件时直接依赖 `serde_json` |
+| [检查并安装签名更新](#检查并安装签名更新) | `updater`，跨进程恢复加 `update-cache` | 由宿主配置 Tauri 更新源、签名和安装决定 |
 
 例如，已有应用需要偏好、运行记录、下载与缓存，使用项目内底座时可采用以下配置。
 
@@ -288,7 +288,7 @@ fn monitor(output_id: &str, mut publish: impl FnMut(Frame) -> bool) -> Result<()
 
 ## 检查并安装签名更新
 
-[UpdateSession](../src/updater.rs) 负责单次应用进程内的手动更新。宿主启用 `updater`，直接依赖 `serde_json = "1"`，在 `tauri.conf.json` 合并下列字段。地址和公钥是示意值，发行时改用产品自己的 HTTPS 源和公钥。仅制作发行安装包时开启打包和生成更新产物。
+[UpdateSession](../src/updater.rs) 支持手动操作和按需启用的启动策略。宿主启用 `updater`，在 `tauri.conf.json` 合并下列字段。地址和公钥是示意值，发行时改用产品自己的 HTTPS 源和公钥。示例中的 `createUpdaterArtifacts` 用于由 Tauri 直接签名的构建。仓库的发布脚本将构建与签名拆开，使用独立的 `signer sign` 步骤。
 
 ~~~json
 {
@@ -319,19 +319,30 @@ app.manage(updates);
 
 | 调用 | 状态与宿主动作 |
 | --- | --- |
+| `on_launch(policy).await` | 宿主启动时调用一次。`Manual` 不联网，`Check` 只检查，`Download` 发现更新后下载并验签。只从 `Idle` 开始，不重复下载已恢复的包，三种策略均需用户另行确认安装 |
 | `check().await` | 检查超时 20 秒。仅接受更高版本。HTTP 204 或无新版本进入 `Current`，发现可用版本进入 `Available` |
 | `status()` | 读取阶段、版本、说明、进度和错误。用纯文本显示外部发行说明 |
 | `download().await` | 下载超时 300 秒。按实际接收字节展示进度，未知总量时不显示百分比。成功验签后进入 `Ready` |
 | `cancel()` | 仅请求取消检查或下载。等待原操作结束，确认状态为 `Cancelled` |
 | `discard()` | 在 `Available` 或 `Ready` 时释放内容并回到 `Idle`。刷新页面会保留原生会话 |
-| `install(can_exit)` | 先确认安装并暂停编辑，回调核实保存结果。保存检查失败时返回 `Unsaved` 并保留已验证内容。安装阶段不可取消，插件再次验证包 |
+| `install(can_exit)` | 先确认安装并暂停编辑，回调核实保存结果。保存检查失败时返回 `Unsaved`。交接失败回到 `Ready`，可再次确认安装。安装阶段不可取消，插件再次验证包 |
+
+### 离线恢复
+
+需要跨重启保留已验证的包时，启用 `update-cache`。在原生侧保留一个 [UpdateCache](../src/updater/cache.rs)。`UpdateCache::for_app(app)` 使用应用缓存目录下的 `pending-update.bin`。多个发布通道应分别调用 `UpdateCache::new(path)`，避免不同通道共用文件。
+
+1. 在阻塞任务中调用 `cache.restore(&session)`。缺失或过期返回 `Ok(false)`，此时再调用 `on_launch`。有效的缓存进入 `Ready`，无需联网。恢复会重新匹配目标平台、传输策略和更高版本，用当前公钥核验包及签名绑定的版本，不显示缓存中未经签名的发行说明。
+2. 每次进入 `Ready` 后可调用 `cache.save(&session)`。只有完整且验签通过的包可原子写入。缓存清单最多 256 KiB，包最多 512 MiB。该上限只适用于缓存，发布服务仍需控制网络下载大小。落盘失败不影响本次使用。
+3. 放弃时用 `cache.discard(&session)` 同时清理文件和会话。仅调用 `session.discard()` 会留下磁盘副本。读取到损坏内容时记录错误，在提示用户后用 `clear()` 清除无效文件，允许手动重新检查。权限错误需保留现场。
+
+控制中心只在配置更新源后启用此功能。关于页单独保存 `update-policy.json`，下次启动采用新策略。安装前会等待文本另存、偏好保存完成和用户确认，原生端再次核对磁盘偏好。宿主有其他编辑器或后台写入任务时，必须自行纳入保存检查。
 
 ### 发行与验证
 
 1. Windows 使用 Tauri 2 的 NSIS 或 MSI 安装包。使用支持版本签名的 CLI，手动签名时运行 `tauri signer sign --app-version <版本> <安装包>`。私钥、密码和发布凭据只在隔离的发布环境中提供。更新包验签和 Windows Authenticode 是独立检查。
 2. 动态清单返回 `version`、`notes`、`url` 和 `signature`，签名填写对应安装包的完整 `.sig` 内容。静态多平台清单可将后两项放在 `platforms` 下对应目标条目，例如 `windows-x86_64`。启用 HTTPS，允许跳转到 HTTPS 分发地址。调试构建可用同一端口的 `http://127.0.0.1:端口` 测试清单和包，此时跳过代理并拒绝重定向。禁止降级、跳过 TLS 校验或忽略版本签名。
-3. 包在进程内完整保存，服务端应限制大小。当前不支持断点续传。Windows 安装器接管后原进程直接退出，须提前保存工作。其他平台成功返回后由宿主决定何时重启。参考[更新命令](../examples/control-center/src-tauri/src/updates.rs)和[保存检查与安装确认](../examples/control-center/src/Updates.tsx)。
-4. 在仓库根目录运行 `cargo test --locked --features updater`，用[公开测试数据](../src/updater/test-signature.json)检查状态转换和版本签名。正式发布前还需在隔离机器上使用真实安装包、更新源和升级路径验收。
+3. 当前只缓存完整包，不支持断点续传。Windows 安装器接管后原进程直接退出，须提前保存工作。其他平台成功返回后由宿主决定何时重启。参考[更新命令](../examples/control-center/src-tauri/src/updates.rs)和[保存检查与安装确认](../examples/control-center/src/Updates.tsx)。
+4. 在仓库根目录运行 `cargo test --locked --features update-cache`，用[公开测试数据](../src/updater/test-signature.json)检查状态转换和版本签名。见[安装包与更新演练](DEVELOPMENT.md#安装包与更新演练)。正式发布前还需在隔离机器上使用真实安装包、更新源和升级路径验收。
 
 动态清单示例中的地址与签名仅示意字段格式。
 
