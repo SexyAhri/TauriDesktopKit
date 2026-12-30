@@ -7,7 +7,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
-import { generate } from "../generate.mjs"
+import { generate, packages, version } from "../generate.mjs"
 import { maintain } from "../maintain.mjs"
 import { inspectDependency } from "../cargo.mjs"
 import { catalogPath, digest, firstRelease, json } from "../catalog.mjs"
@@ -190,6 +190,101 @@ test("recognized release fingerprints never trust local release numbers alone", 
   assert.deepEqual(snapshot(root), before)
   assert(firstRelease.features.includes("downloads"))
   assert(!firstRelease.features.includes("plugins"))
+})
+
+test("upgrade previews a documented old Rust requirement and rollback restores the host", t => {
+  const root = app(t, { git, tag: "v1.1.0" })
+  const original = file(root, cargo).replace('tag = "v1.1.0"', 'tag = "v1.1.0", version = "0.1"')
+  write(root, cargo, original)
+  const before = snapshot(root)
+  const preview = cmd(root, "diff", { vendor: true })
+  assert.deepEqual(preview.requirement, { from: "0.1", to: version.split(".").slice(0, 2).join(".") })
+  assert.deepEqual(snapshot(root), before)
+  assert.deepEqual(cmd(root, "upgrade", { vendor: true }).changes, preview.changes)
+  assert.equal(cmd(root, "version").requirement, preview.requirement.to)
+  assert.deepEqual(cmd(root, "doctor").errors, [])
+  assert.equal(cmd(root, "diff").changes.length, 0)
+  cmd(root, "rollback")
+  assert.deepEqual(snapshot(root), before)
+})
+
+test("a path version constraint is checked even when the path stays the same", t => {
+  const root = app(t)
+  const original = file(root, cargo)
+  const withVersion = range => original.replace('tauri-desktop-kit = {', 'tauri-desktop-kit = { version = "' + range + '",')
+  write(root, cargo, withVersion("=0.1.0"))
+  const before = snapshot(root)
+  assert(cmd(root, "doctor").errors.some(line => line.includes("=0.1.0")))
+  const report = cmd(root, "upgrade")
+  assert(report.conflicts.some(path => path.includes(cargo)))
+  assert.deepEqual(snapshot(root), before)
+  const major = version.split(".")[0]
+  for (const range of ["*", major, "^" + major + ".0", "~" + version, "=" + version, major + ".*"]) {
+    write(root, cargo, withVersion(range))
+    assert.deepEqual(cmd(root, "doctor").errors, [])
+    assert.deepEqual(cmd(root, "diff").conflicts, [])
+    assert.equal(cmd(root, "upgrade").changes.length, 0)
+    assert.equal(file(root, cargo), withVersion(range))
+  }
+  write(root, cargo, withVersion(">=1, <4"))
+  assert(cmd(root, "doctor").warnings.some(line => line.includes(">=1, <4")))
+  assert.equal(cmd(root, "upgrade").changes.length, 0)
+})
+
+test("an in-place upgrade changes only the version value in a commented path table", t => {
+  const root = app(t)
+  const manifest = "vendor/tauri-desktop-kit/Cargo.toml"
+  const data = "vendor/versions.json"
+  const catalog = JSON.parse(file(root, catalogPath))
+  const versions = JSON.parse(file(root, data))
+  versions.rust["tauri-desktop-kit"] = firstRelease.rust
+  write(root, data, json(versions))
+  write(root, manifest, file(root, manifest).replace('version = "' + version + '"', 'version = "' + firstRelease.rust + '"'))
+  for (const path of [manifest, data]) catalog.vendor[path] = digest(file(root, path))
+  write(root, catalogPath, json(catalog))
+  const table = '[dependencies.tauri-desktop-kit]\r\npath = "../vendor/tauri-desktop-kit"\r\n' +
+    'version = "^0.1.0" # host constraint\r\nfeatures = ["preferences"]\r\n'
+  write(root, cargo, table)
+  const preview = cmd(root, "diff")
+  assert.deepEqual(preview.requirement, { from: "^0.1.0", to: "^" + version })
+  assert.deepEqual(cmd(root, "upgrade").changes, preview.changes)
+  assert.equal(file(root, cargo), table.replace("^0.1.0", "^" + version))
+  assert.deepEqual(cmd(root, "doctor").errors, [])
+  cmd(root, "rollback")
+  assert.equal(file(root, cargo), table)
+})
+
+test("custom pins cannot silently disappear during source changes", t => {
+  const root = app(t, { git, tag: "v1.1.0" })
+  const original = file(root, cargo).replace('tag = "v1.1.0"', 'tag = "v1.1.0", version = "=0.1.0"')
+  write(root, cargo, original)
+  const before = snapshot(root)
+  assert(cmd(root, "upgrade", { vendor: true }).conflicts.some(path => path.includes("=0.1.0")))
+  assert.deepEqual(snapshot(root), before)
+  cmd(root, "upgrade", { git, rev: "c".repeat(40) })
+  assert.equal(cmd(root, "version").requirement, "=0.1.0")
+  assert.match(file(root, cargo), /version = "=0\.1\.0"/)
+})
+
+test("doctor detects a stale npm link target even at the same path", t => {
+  const root = app(t)
+  const lock = { packages: { "": JSON.parse(file(root, "package.json")) } }
+  for (const name of packages) {
+    const id = "@tauri-desktop-kit/" + name
+    const resolved = "vendor/packages/" + name
+    lock.packages["node_modules/" + id] = { link: true, resolved }
+    lock.packages[resolved] = { name: id, version }
+  }
+  function npmWarnings() {
+    write(root, "package-lock.json", json(lock))
+    return cmd(root, "doctor").warnings.filter(line => line.includes("package-lock.json"))
+  }
+  assert.deepEqual(npmWarnings(), [])
+  lock.packages["vendor/packages/react-ui"].version = "0.5.0"
+  assert.equal(npmWarnings().length, 1)
+  lock.packages["vendor/packages/react-ui"].version = version
+  lock.packages["node_modules/@tauri-desktop-kit/react-ui"].resolved = "vendor/packages/theme"
+  assert.equal(npmWarnings().length, 1)
 })
 
 test("TOML preserves comments, default-features and unrelated dependencies with CRLF", () => {

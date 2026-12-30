@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { brand } from "./brand.mjs"
-import { catalogPath, check, firstRelease, inventory, isLegacy, json, slash, sourceOf } from "./catalog.mjs"
+import { catalogPath, check, firstRelease, inventory, isLegacy, json, rustVersion, slash, sourceOf } from "./catalog.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const read = file => readFileSync(join(root, file), "utf8").replaceAll("\r\n", "\n")
@@ -353,5 +353,6 @@ Rust 入口为 src-tauri/src/main.rs，权限与窗口设置在 src-tauri/permis
 `)
   files.set(catalogPath, json(inventory({ generator: version, template, window,
     source: sourceOf(options, dest), features, files })))
-  return { files, dest, mode: dep.mode, template, features: [...features] }
+  return { files, dest, mode: dep.mode, template, features: [...features],
+    rust: rustVersion(options, dep.mode === "vendor" ? manifest : dep.cargo) }
 }

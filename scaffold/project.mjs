@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { catalogPath, check, digest, firstRelease, isLegacy, json, starterFiles } from "./catalog.mjs"
-import { inspectDependency } from "./cargo.mjs"
+import { catalogPath, check, digest, firstRelease, isLegacy, json, rustVersion, starterFiles } from "./catalog.mjs"
+import { acceptsVersion, inspectDependency } from "./cargo.mjs"
 import { readProject, projectRoot } from "./changes.mjs"
 import { packages, version } from "./generate.mjs"
 
@@ -90,8 +90,7 @@ function components(project) {
   }
   const cargoLock = read("src-tauri/Cargo.lock")
   const locked = cargoLock?.match(/^\[\[package\]\]\r?\nname = "tauri-desktop-kit"\r?\nversion = "([^"]+)"(?:\r?\nsource = "([^"]+)")?/m)
-  const rust = manifest?.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ??
-    (isLegacy(dep.options) ? firstRelease.rust : dep.source.version ?? null)
+  const rust = rustVersion(dep.options, manifest)
   const features = manifest?.split("[features]")[1]?.split("[dependencies]")[0]
   return { npm, rust, manifest, locked: locked?.[1] ?? null, lockSource: locked?.[2],
     available: features ? [...features.matchAll(/^([\w-]+)\s*=/gm)].map(m => m[1])
@@ -102,7 +101,8 @@ export function versionInfo(project) {
   const { dep, catalog, versions } = project
   const { npm, rust, locked } = components(project)
   return { cli: version, generator: catalog?.generator ?? versions?.generator ?? null,
-    template: catalog?.template ?? null, source: dep.source, features: dep.features, rust, locked, npm }
+    template: catalog?.template ?? null, source: dep.source, requirement: dep.requirement,
+    features: dep.features, rust, locked, npm }
 }
 
 export function validateFeatures(project, features, target = components(project)) {
@@ -132,6 +132,9 @@ export function doctor(project) {
   if (dep.source.mode === "vendor" && versions && info.rust !== versions.rust?.["tauri-desktop-kit"]) {
     errors.push("随附 Rust 组件版本与清单不一致。")
   }
+  const accepts = acceptsVersion(dep.requirement, info.rust)
+  if (accepts === false) errors.push("Cargo 版本限制 " + dep.requirement + " 与底座 " + info.rust + " 不兼容。")
+  if (accepts === null) warnings.push("请用 Cargo 核实底座版本限制 " + dep.requirement + "。")
   if (catalog) {
     for (const name of packages) {
       const key = "@tauri-desktop-kit/" + name
@@ -165,8 +168,18 @@ export function doctor(project) {
   const npmLock = read("package-lock.json")
   if (!npmLock) warnings.push("缺少 package-lock.json，请在安装后提交。")
   else {
-    const resolved = parse(npmLock, "package-lock.json").packages?.[""]?.dependencies
-    if (packages.some(name => resolved?.["@tauri-desktop-kit/" + name] !== pkg.dependencies?.["@tauri-desktop-kit/" + name])) {
+    const entries = parse(npmLock, "package-lock.json").packages
+    const stale = packages.some(name => {
+      const key = "@tauri-desktop-kit/" + name
+      const spec = pkg.dependencies?.[key]
+      if (entries?.[""]?.dependencies?.[key] !== spec) return true
+      if (typeof spec !== "string" || !info.npm[key] || !spec.startsWith("file:")) return false
+      const link = entries?.["node_modules/" + key]
+      if (typeof link?.resolved !== "string" || resolve(root, link.resolved.replace(/^file:/, "")) !== resolve(root, spec.slice(5))) return true
+      const locked = link.link ? entries[link.resolved] : link
+      return locked?.version !== info.npm[key] || (locked.name && locked.name !== key)
+    })
+    if (stale) {
       warnings.push("package-lock.json 与当前底座依赖不一致，请执行 npm install。")
     }
   }

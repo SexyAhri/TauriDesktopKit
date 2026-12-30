@@ -1,5 +1,6 @@
 import { join, relative, resolve } from "node:path"
-import { catalogPath, check, digest, isLegacy, json, slash, sourceOf } from "./catalog.mjs"
+import { catalogPath, check, digest, firstRelease, isLegacy, json, slash, sourceOf } from "./catalog.mjs"
+import { acceptsVersion } from "./cargo.mjs"
 import { commit, projectRoot, rollback } from "./changes.mjs"
 import { available, packages, renderProject, version } from "./generate.mjs"
 import { cargoPath, configPath, doctor, inspect, mainPath, parse, validateFeatures, versionInfo } from "./project.mjs"
@@ -22,11 +23,11 @@ function render(project, source, features) {
   const { template, window } = project.catalog
   // Only framework files and explicitly managed template entries are consumed.
   // Never copy this temporary identity, icons or app-level configuration.
-  const { files } = renderProject(project.root, {
+  const { files, rust } = renderProject(project.root, {
     ...source, template, window, name: "kit-preview", title: "Kit Preview", identifier: "dev.kit.preview",
     features: features.join(","),
   })
-  return { files, catalog: parse(files.get(catalogPath), catalogPath) }
+  return { files, rust, catalog: parse(files.get(catalogPath), catalogPath) }
 }
 
 function hostJSON(original, value) {
@@ -101,6 +102,25 @@ function modulePlan(project, command, names) {
   return result
 }
 
+function upgradeRequirement(project, target, result) {
+  const from = project.dep.requirement
+  if (!from || target.catalog.source.mode === "registry" || !target.rust) return from
+  const accepts = acceptsVersion(from, target.rust)
+  if (accepts) return from
+  const current = versionInfo(project).rust
+  if (accepts === null && current === target.rust) return from
+  // Migrate only the range previously documented for 0.1.0. Never relax a
+  // host's explicit pin or make assumptions about a compound requirement.
+  if (current === firstRelease.rust && /^\^?0\.1(?:\.0)?$/.test(from) && target.rust === version) {
+    const parts = from.split(".").length
+    const to = (from.startsWith("^") ? "^" : "") + target.rust.split(".").slice(0, parts).join(".")
+    result.requirement = { from, to }
+    return to
+  }
+  result.conflicts.push(cargoPath + " · 请核对版本限制 " + from + " 与目标 " + target.rust)
+  return from
+}
+
 function upgradePlan(project, options) {
   const { dep, catalog, root, pkg, packageText, config, read } = project
   check(catalog, "缺少可验证的底座清单，无法自动升级自定义项目。可用 doctor 核对当前依赖。")
@@ -110,7 +130,8 @@ function upgradePlan(project, options) {
   const target = render(project, requested, dep.features)
   const result = plan(project)
   validateFeatures(project, dep.features, {})
-  result.change(cargoPath, dep.edit(dep.features, requested))
+  const constraint = upgradeRequirement(project, target, result)
+  result.change(cargoPath, dep.edit(dep.features, requested, constraint))
   result.managed(catalog.vendor, target.catalog.vendor, target.files)
 
   const changed = structuredClone(pkg)
@@ -183,7 +204,7 @@ export function maintain(command, root, options, names) {
     result.previousSource = project.dep.source
   }
   return { command, preview, from: result.previousSource, to: result.source, versions: result.versions,
-    changes: result.changes.map(entry => ({ path: entry.path, action: fileAction(entry) })),
+    requirement: result.requirement, changes: result.changes.map(entry => ({ path: entry.path, action: fileAction(entry) })),
     conflicts: result.conflicts }
 }
 
@@ -193,6 +214,7 @@ export function formatReport(report) {
     `工具 ${cli} · 生成器 ${generator ?? "未知"} · 模板 ${template ?? "自定义"}`,
     "来源 " + JSON.stringify(source),
     `Rust ${rust ?? "未核实"} · 锁定 ${locked ?? "未找到"}`,
+    ...(report.requirement ? ["Cargo 版本限制 " + report.requirement] : []),
     "直接模块 " + features.join(", "),
     ...Object.entries(npm).map(([key, value]) => key + " " + value),
     ...(modified ?? []).map(path => "本地修改 " + path),
@@ -203,6 +225,7 @@ export function formatReport(report) {
   const { preview, changes, conflicts, from, to } = report
   return [
     ...(report.versions ? [`生成器 ${report.versions.current} → ${report.versions.target}`] : []),
+    ...(report.requirement ? [`Cargo 版本限制 ${report.requirement.from} → ${report.requirement.to}`] : []),
     ...(to && !same(from, to) ? [JSON.stringify(from) + " → " + JSON.stringify(to)] : []),
     ...changes.map(({ path, action }) => ({ add: "+ ", remove: "- ", update: "~ " })[action] + path),
     ...conflicts.map(path => "冲突 " + path),

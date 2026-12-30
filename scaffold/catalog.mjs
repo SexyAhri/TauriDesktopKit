@@ -24,6 +24,11 @@ export function isLegacy(options) {
     options["registry-version"] === firstRelease.rust
 }
 
+export function rustVersion(options, manifest) {
+  return manifest?.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ??
+    (isLegacy(options) ? firstRelease.rust : options["registry-version"] ?? null)
+}
+
 export function sourceOf(options, dest) {
   if (options.kit) return { mode: "local", path: slash(relative(join(dest, "src-tauri"), options.kit)) }
   if (options.git) return { mode: "git", git: options.git, ...(options.rev ? { rev: options.rev } : { tag: options.tag }) }

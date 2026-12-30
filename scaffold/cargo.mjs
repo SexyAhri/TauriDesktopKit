@@ -10,6 +10,31 @@ const supported = new Set(["path", "git", "tag", "rev", "version", "features", "
 const formatFeatures = list => JSON.stringify(list).replaceAll('","', '", "')
 const sourceKeys = new Set(["path", "git", "tag", "rev", "version"])
 
+// Limit automatic decisions to simple, stable Cargo requirements. Comparators,
+// compound ranges and prereleases need a real Cargo resolution by the host.
+export function acceptsVersion(requirement, version) {
+  if (!requirement) return true
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return null
+  const range = requirement.trim()
+  if (range === "*") return true
+  const match = /^([=~^]?)\s*(\d+(?:\.\d+){0,2})(\.\*)?$/.exec(range)
+  if (!match) return null
+  const [, operator, numbers, wildcard] = match
+  const min = numbers.split(".").map(Number)
+  const actual = version.split(".").map(Number)
+  if (wildcard && (operator || min.length === 3)) return null
+  if (operator === "=" || wildcard) return min.every((n, i) => n === actual[i])
+  // Cargo's default caret range fixes the leftmost non-zero component
+  // and all components to its left. A tilde fixes at most major and minor.
+  const first = min.findIndex(n => n > 0)
+  const fixed = operator === "~" ? Math.min(min.length, 2) : first < 0 ? min.length : first + 1
+  if (!min.slice(0, fixed).every((n, i) => n === actual[i])) return false
+  for (let i = fixed; i < min.length; i++) {
+    if (actual[i] !== min[i]) return actual[i] > min[i]
+  }
+  return true
+}
+
 function locate(text) {
   const sections = [...text.matchAll(header)]
   const matches = []
@@ -82,12 +107,15 @@ export function inspectDependency(text, root) {
     options["registry-version"] = get("version").slice(1)
   }
   const source = sourceOf(options, root)
-  function edit(next, requested) {
+  const requirement = source.mode === "registry" ? undefined : get("version")
+  function edit(next, requested, constraint = requirement) {
     const changed = JSON.stringify(features) !== JSON.stringify(next)
     const newSource = JSON.stringify(sourceOf(requested, root)) !== JSON.stringify(source)
-    if (!changed && !newSource) return text
+    if (!changed && !newSource && constraint === requirement) return text
     const eol = text.includes("\r\n") ? "\r\n" : "\n"
-    const spec = newSource ? dependency(requested, root).spec : null
+    const keep = constraint && !requested["registry-version"]
+    const spec = newSource ? dependency(requested, root).spec +
+      (keep ? ", version = " + JSON.stringify(constraint) : "") : null
     let updated = body
     if (newSource && !table) {
       const rest = [...fields.values()].filter(field => !sourceKeys.has(field.key) && field.key !== "features")
@@ -100,6 +128,10 @@ export function inspectDependency(text, root) {
         const keys = tokenize(spec, false)
         const specLines = [...keys.values()].map(field => spec.slice(field.start, field.end)).join(eol)
         entries.forEach((field, i) => changes.push({ from: field.start, to: field.end, replacement: i === 0 ? specLines : "" }))
+      } else if (constraint !== requirement) {
+        const field = fields.get("version")
+        check(field && constraint, "找不到要修改的 Cargo 版本限制。")
+        changes.push({ from: field.valueStart, to: field.end, replacement: JSON.stringify(constraint) })
       }
       if (changed) {
         const field = fields.get("features")
@@ -113,8 +145,9 @@ export function inspectDependency(text, root) {
     const result = text.slice(0, start) + updated + text.slice(end)
     const actual = inspectDependency(result, root)
     check(JSON.stringify(actual.features) === JSON.stringify(next) &&
+      actual.requirement === (keep ? constraint : undefined) &&
       JSON.stringify(actual.source) === JSON.stringify(sourceOf(requested, root)), "无法确认新的底座依赖。")
     return result
   }
-  return { features, options, source, edit }
+  return { features, options, source, requirement, edit }
 }
