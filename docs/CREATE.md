@@ -1,10 +1,21 @@
 # 创建和分发 TauriDesktopKit 项目
 
+## 版本与兼容范围
+
+| 选择 | CLI、Rust 和前端 | 适用情况 |
+| --- | --- | --- |
+| 本页的 2.0.0 | CLI、Rust 库、五个前端包和控制中心均为 2.0.0 | 使用对应源码、脚手架 tgz 或独立 ZIP。远程依赖先确认 GitHub 已有对应标签 |
+| [v1.1.0](https://github.com/SexyAhri/TauriDesktopKit/releases/tag/v1.1.0) | CLI 1.1.0、Rust 0.1.0、四个前端包 | 继续维护首版，或作为迁移起点。旧 CLI 只负责新建与导出 |
+
+2.x 的兼容范围包括公开 Rust 模块、Cargo 特性名、已提供的诊断码、前端包导出、组件属性和 CLI 已记录的选项。补丁版本修复缺陷，次版本可增加可选功能。移除或更改已有调用所需的参数、切换默认行为、要求宿主增加权限等不兼容改动留给主版本。工具遇到来自更高版本的项目会阻止写入，先用匹配的新版工具检查。
+
+产品自行定义应用版本、ID、权限、IPC、数据结构、图标、关闭行为和升级渠道。示例窗口的命令、文案、CSS 内部选择器及模板源码行号不作为公共 API。系统功能可用性由平台、设备和运行环境决定。命令行结果供脚本使用时选择 `--json`，不要解析界面文案、日志或本地回滚文件。
+
 ## 选择依赖来源
 
 写了 `path = "../../TauriDesktopKit"`，Cargo 构建时就会从应用的 `src-tauri/Cargo.toml` 所在目录出发查找该路径。即使同时给了 `version`，找不到目录也不会自动去别处下载。运行编译好的 Windows 程序只需要正常运行环境和 WebView2，无需这份源码、Rust 或 Node.js。
 
-| 场景 | 选项 | Rust 代码来自哪里 | 四个前端包来自哪里 |
+| 场景 | 选项 | Rust 代码来自哪里 | 五个前端包来自哪里 |
 | --- | --- | --- | --- |
 | 新项目，独立保存和交给同事 | 默认 | 应用内的 `vendor/tauri-desktop-kit` | 应用内的 `vendor/packages` |
 | 同时修改底座与应用 | `--kit <路径>` | 指定仓库 | 指定仓库 |
@@ -15,10 +26,10 @@
 
 ## 从压缩包创建应用
 
-在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。从 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases/tag/v1.1.0) 下载 `create-tauri-desktop-kit-1.1.0.tgz`。用 `Get-FileHash` 与附件 `SHA256SUMS.txt` 核对 SHA-256 后，在准备创建项目的目录打开 PowerShell。
+在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。下例使用本地 `create-tauri-desktop-kit-2.0.0.tgz`，也可以在对应源码根目录执行 `npm.cmd pack` 生成。使用分发包时，先用 `Get-FileHash` 与 `SHA256SUMS.txt` 核对 SHA-256，在压缩包目录打开 PowerShell。
 
 ~~~powershell
-npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
 Set-Location .\MyApp
 npm.cmd install
 npm.cmd run desktop
@@ -27,7 +38,7 @@ npm.cmd run desktop
 向导方式可逐项选择目录、包名、应用标识、标题、模板、标题栏、开发端口、附加模块和依赖来源。
 
 ~~~powershell
-npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit --interactive
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.0.tgz create-tauri-desktop-kit --interactive
 ~~~
 
 如果已经在 TauriDesktopKit 仓库根目录，直接使用内置命令，不用先安装 npm 包。
@@ -53,7 +64,7 @@ npm.cmd run create -- --help
 | `tray` | 关闭收起，再次启动唤起原窗口。使用底栏或托盘菜单退出 | 再加 `tray` 和 `single-instance` |
 | `widget` | 同托盘版。可在 Windows 显式开关右上角的穿透时钟 | 再加 `overlay` |
 
-三个模板都提供便签、重载和主题选择。点击保存或按 Ctrl+S 将正文和主题写入应用配置目录下的 `preferences.json`。正文上限为 1 MiB UTF-8。读取失败后保留原件，修好文件再点击重试。普通版自定义关闭按钮、底栏退出和手动重载在有草稿时会先询问。系统直接退出或从托盘菜单退出前请先保存。
+三个模板都提供便签、重载、主题和语言选择。点击保存或按 Ctrl+S 将正文、主题和语言写入应用配置目录下的 `preferences.json`。正文上限为 1 MiB UTF-8。读取失败后保留原件，修好文件再点击重试。重新读取或正常退出时先确认是否放弃草稿，Esc 返回编辑。托盘版关闭主窗只收起，底栏退出和托盘退出由编辑器处理。强制终止、断电等情况仍可能丢失未保存的内容。
 
 `--window custom` 为默认标题栏，`--window native` 使用系统标题栏。图标和主题可在 `public/mark.svg`、`src-tauri/icons/icon.ico` 和 `src/brand.css` 替换。用 `--features` 追加模块，逗号分隔。`window-state` 会自动接入窗口布局保存，`single-instance` 会接入唤醒逻辑。其他额外模块只开启 Cargo 特性，应用自行选择接口、权限和业务行为。仅选择 `--features tray` 不会改变普通模板的关闭语义，常驻应用请选 `--template tray`。
 
@@ -68,7 +79,7 @@ npm.cmd run create -- ..\KitExport --vendor-only
 只有本地压缩包时，在 tgz 所在目录运行以下命令。
 
 ~~~powershell
-npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit KitExport --vendor-only
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.0.tgz create-tauri-desktop-kit KitExport --vendor-only
 ~~~
 
 目标必须是新目录或空目录。`--vendor-only` 不接受应用配置、交互向导或其他依赖来源。命令不会进入已有产品目录改文件，也不会安装第三方依赖。
@@ -78,7 +89,7 @@ KitExport/
   vendor/
     LICENSE             底座的 MIT 授权文本
     tauri-desktop-kit/  Rust 库，不依赖控制中心工作区
-    packages/           四个前端共享包
+    packages/           i18n、react-shell、react-ui、react-window、theme
     versions.json       生成工具及所含组件版本
 ~~~
 
@@ -87,11 +98,11 @@ KitExport/
 ## 已有应用移除同级仓库依赖
 
 1. 将独立底座包里的 `vendor/` 放到应用根目录，与 `src-tauri/` 同级。有同名目录先比较 `versions.json` 和源码差异，保留已有修改。只使用 Rust 的项目可只带上 `vendor/tauri-desktop-kit/`。
-2. 在 `src-tauri/Cargo.toml` 里把原依赖的 `path` 改为 `"../vendor/tauri-desktop-kit"`，保留现有的 `features` 和版本约束。例如普通应用可以这样写。
+2. 在 `src-tauri/Cargo.toml` 里把原依赖的 `path` 改为 `"../vendor/tauri-desktop-kit"`，保留现有的 `features`，用 `vendor/versions.json` 核对实际版本。例如接入 2.0 的普通应用可以这样写。
 
 ~~~toml
 [dependencies]
-tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "0.1", features = ["preferences"] }
+tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "2", features = ["preferences"] }
 ~~~
 
 3. 如果应用使用了共享前端包，逐个将已有 `@tauri-desktop-kit/*` 依赖改到项目内部，例如 `"@tauri-desktop-kit/react-ui": "file:vendor/packages/react-ui"`。保持已有 React 和 Tailwind 配置。运行 `npm install` 更新锁文件和链接。
@@ -100,7 +111,7 @@ tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "0.1", fea
 
 ## 多个项目共享一个版本
 
-从底座仓库根目录创建新应用时，可以指定发布标签。首次编译由 Cargo 获取 Rust 库，前端组件仍随项目保存。
+从底座仓库根目录创建新应用时，可以指定已发布标签。首次编译由 Cargo 获取 Rust 库，前端组件仍随项目保存。下面两例用于沿用首版 Rust 库。2.0 脚手架针对首版补入退出请求适配代码，但无法为它开启 `settings`、`plugins` 等新版特性。
 
 ~~~powershell
 npm.cmd run create -- ..\MyTrayApp --template tray --git https://github.com/SexyAhri/TauriDesktopKit.git --tag v1.1.0 --yes
@@ -116,7 +127,7 @@ version = "0.1"
 features = ["tray", "single-instance"]
 ~~~
 
-在应用目录执行 `cargo tree --manifest-path src-tauri/Cargo.toml -i tauri-desktop-kit` 检查实际来源。发行标签与脚手架版本一致，Rust 库依然独立采用 0.1 版本约束。若需要固定到完整提交号，设置仓库地址和 40 位提交号后运行以下命令。
+在应用目录执行 `cargo tree --manifest-path src-tauri/Cargo.toml -i tauri-desktop-kit` 检查实际来源。切换到已发布的 2.x 标签时，需要同步调整旧版的 `version = "0.1"`。若需要固定到完整提交号，设置仓库地址和 40 位提交号后运行以下命令。
 
 ~~~powershell
 npm.cmd run create -- ..\MyTool --git "$env:KIT_GIT_URL" --rev "$env:KIT_GIT_REV" --yes
@@ -153,6 +164,8 @@ node scaffold/cli.mjs rollback ..\MyApp
 `diff` 与 `upgrade` 使用同一份变更计划。默认保留来源。`--vendor` 切到项目内源码，`--kit <目录>` 连接完整的本地底座，`--git <地址> --tag <标签>` 或 `--rev <完整提交号>` 切到 Git，`--registry-version x.y.z` 指定精确注册表版本。Git 和注册表只替换 Rust 来源，前端仍随应用提供。生产应用应先核实目标确实已经发布，检查并提交实际锁定的版本。切换来源之前移除目标版本不支持的可选模块。
 
 **从 v1.1.0 迁移** 时先执行 `diff`。工具对照 v1.1.0 发布的文件指纹。默认更新受控底座、依赖引用和 `desktop-kit.json`，保留自定义便签入口。需要新版退出确认、语言和时钟权限时，对未自行修改的模板先运行 `diff ..\MyApp --refresh-template`，确认范围后运行 `upgrade ..\MyApp --refresh-template`。若已改变启动流程或权限，保留原应用并对照新建的同类模板手工合入所需变化。工具不会把控制中心的名称、品牌、图标或应用 ID 写入宿主。
+
+使用 `--vendor` 升级旧版 Rust 0.1.0 时，工具会在计划中列出旧指南的 `0.1`、`0.1.0` 或对应 `^` 约束及其新值。无法确认的范围、与目标冲突的精确固定版本需要手动核对。切换到尚未解析的 Git 来源时会保留路径或 Git 依赖上已有的约束，构建前检查所选版本。`--registry-version` 本身指定新的精确版本。`doctor` 会检查本地组件版本和 npm 链接的真实目标，检测出路径相同但仍锁定旧版时请重新运行 `npm install`。
 
 **回滚范围** 覆盖最近一次维护命令改动的文件。新建项目和迁移后的项目应提交 `desktop-kit.json`。旧内容保存在应用的 `.cache/desktop-kit/`，默认忽略。受影响的原文件被改过、存在目录链接、发生后续编辑或文件与计划不符时会阻止覆盖。发生冲突后先保存并合并本地修改。可以连续回退多次，清理该缓存后需用版本控制恢复。维护命令不安装依赖、不运行宿主脚本、不改锁文件和应用运行数据。变更后在应用目录执行 `npm install`、`npm run build` 和 `cargo build --manifest-path src-tauri/Cargo.toml`，核对锁文件后再提交。
 

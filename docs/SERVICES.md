@@ -4,6 +4,7 @@
 
 | 要完成的任务 | Cargo 特性 | 同时启用 |
 | --- | --- | --- |
+| [组合可信服务](#组合可信服务) | `plugins` | 无额外运行时 |
 | [保存偏好和记录错误](#保存偏好和记录错误) | `preferences`、`diagnostics`、`app-info` | `diagnostics` 启用 `errors`，也可单用 `errors` |
 | [迁移与恢复配置](#迁移与恢复配置) | `paths`、`settings` | `settings` 启用 `preferences` 和 `paths` |
 | [登录启动与快捷唤起](#登录启动与快捷唤起) | `autostart`、`global-shortcut` | |
@@ -18,7 +19,7 @@
 
 ~~~toml
 [dependencies]
-tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "0.1", features = [
+tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "2", features = [
     "preferences", "diagnostics", "downloads", "cache"
 ] }
 serde = { version = "1", features = ["derive"] }

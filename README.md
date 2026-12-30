@@ -4,6 +4,8 @@
 
 [下载最新版本](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) · [创建与分发](docs/CREATE.md) · [窗口与界面](docs/DESKTOP.md) · [系统与数据服务](docs/SERVICES.md) · [开发与验证](docs/DEVELOPMENT.md) · [MIT 许可证](LICENSE)
 
+本页对应 **2.0.0** 源码。使用时先核对 `package.json` 或 `vendor/versions.json`。若 GitHub 最新发行版仍为 [v1.1.0](https://github.com/SexyAhri/TauriDesktopKit/releases/tag/v1.1.0)，请从当前源码或匹配的本地包使用 2.0 功能。旧版接入和迁移见[版本选择](docs/CREATE.md#版本与兼容范围)。
+
 ## 新建桌面应用
 
 Windows 开发环境需要 Node.js 22.13+、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。在仓库根目录运行以下命令。
@@ -23,11 +25,24 @@ npm.cmd run desktop
 | `tray` | 收起到托盘，再次启动唤起原窗口 | 需要后台常驻的工具 |
 | `widget` | 主窗收起后挂件可继续显示 | Windows 非激活时钟、桌面信息窗 |
 
-模板内有可保存的便签，用来验证本地读写、主题和窗口行为。默认把公共库放进项目的 `vendor/`，复制项目时无需再克隆同级仓库。首次构建通常需要联网安装第三方依赖。
+模板内有可保存的便签，可切换主题、显示语言并在退出前确认未保存的内容。默认把公共库放进项目的 `vendor/`，复制项目时无需再克隆同级仓库。首次构建通常需要联网安装第三方依赖。
+
+## 维护脚手架项目
+
+从底座仓库运行命令。先检查应用，再预览修改。指定的目录应包含应用的 `src-tauri/`。也可用本地 tgz 执行相同的子命令。
+
+~~~powershell
+node scaffold/cli.mjs version ..\MyApp
+node scaffold/cli.mjs doctor ..\MyApp
+node scaffold/cli.mjs add events settings --project ..\MyApp --dry-run
+node scaffold/cli.mjs diff ..\MyApp --vendor
+~~~
+
+用 `add` / `remove` 选择模块，`upgrade` 应用升级，`rollback` 撤销上次写入。默认保留已生成的业务入口。升级前检查 [模板刷新、冲突和回滚范围](docs/CREATE.md#维护已有项目)。重新构建后将应用的锁文件与 `desktop-kit.json` 一起提交。
 
 ## 接入已有应用
 
-在应用的 `src-tauri/Cargo.toml` 中固定 Git 标签，Cargo 会自动获取 Rust 库。若已有同名依赖，替换原来的 `path`，保留应用自己的特性。
+在应用的 `src-tauri/Cargo.toml` 中固定已发布的 Git 标签，Cargo 会自动获取 Rust 库。以下示例适用于沿用首版的项目。
 
 ~~~toml
 [dependencies.tauri-desktop-kit]
@@ -37,7 +52,7 @@ version = "0.1"
 features = ["window-state"]
 ~~~
 
-Git 标签标识底座整套发行版，`version` 约束 Rust 库的版本。将应用的 `Cargo.lock` 一起提交，用于锁定实际的 Git 提交。
+2.0 标签发布后，Git 依赖同时改为 `tag = "v2.0.0"` 和 `version = "2"`，保留应用自己的特性。将应用的 `Cargo.lock` 一起提交，用于锁定实际的 Git 提交。
 
 如果需要将源码放进应用，可从 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) 下载独立底座 ZIP，也可以在底座仓库根目录导出公共库，目标选择新目录或空目录。
 
@@ -49,18 +64,21 @@ npm.cmd run create -- ..\KitExport --vendor-only
 
 ~~~toml
 [dependencies]
-tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", features = ["window-state"] }
+tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "2", features = ["window-state"] }
 ~~~
 
-默认只有窗口适配和复用功能。无需 React 时可以只引入 Rust 库。多项目维护可选择[本地联调或固定 Git 提交](docs/CREATE.md#多个项目共享一个版本)。本仓库未发布到 npm 或 crates.io。
+上面的路径示例适用于 2.x 的独立包。默认提供 `window` 模块，其余能力由 Cargo 特性控制。无需 React 时可以只引入 Rust 库。前端可按需引用 `react-window`、`react-shell`、`react-ui`、`theme` 和 `i18n`。多项目维护可选择[本地联调或固定 Git 提交](docs/CREATE.md#多个项目共享一个版本)。本仓库未发布到 npm 或 crates.io。
 
 ## 按功能查找
 
 | 要做的事 | 接入指南 |
 | --- | --- |
 | 恢复窗口位置、复用工具窗、单实例和托盘 | [窗口生命周期](docs/DESKTOP.md#布局与恢复) |
+| 在指定窗口之间同步状态，按需释放监听 | [定向事件](docs/DESKTOP.md#定向事件) |
 | 组合自定义标题栏、导航、主题和 shadcn 控件 | [React 组件](docs/DESKTOP.md#接入界面组件) |
 | 设置浮窗层级、鼠标穿透与全屏避让 | [透明浮窗](docs/DESKTOP.md#透明浮窗) |
+| 按顺序启动、按需激活和释放可信插件 | [插件生命周期](docs/SERVICES.md#组合可信服务) |
+| 选择应用目录、迁移配置、查看和恢复备份 | [配置与恢复](docs/SERVICES.md#迁移与恢复配置) |
 | 保存偏好、记录错误、开机启动和快捷键 | [应用服务](docs/SERVICES.md#保存偏好和记录错误) |
 | 使用文件对话框、剪贴板和通知 | [系统集成](docs/SERVICES.md#打开文件和交换文本) |
 | 管理 SQLite、缓存、可取消的任务和下载 | [数据与任务](docs/SERVICES.md#迁移数据库和管理缓存) |
