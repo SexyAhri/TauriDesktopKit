@@ -43,6 +43,7 @@ single-instance = ["dep:tauri-plugin-single-instance"]
 preferences = ["paths", "dep:serde", "dep:serde_json", "dep:tempfile"]
 settings = ["preferences"]
 window-state = ["preferences", "dep:windows-sys", "windows-sys/Win32_UI_WindowsAndMessaging"]
+window-reuse = ["dep:tokio", "tokio/time"]
 window-effects = [
     "dep:serde", "dep:windows-registry", "dep:windows-sys", "windows-sys/Win32_Graphics_Dwm",
     "windows-sys/Win32_UI_Controls", "windows-sys/Win32_UI_Accessibility",
