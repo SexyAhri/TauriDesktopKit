@@ -151,9 +151,12 @@ fn set_startup(
 
 #[tauri::command]
 fn load_preferences(
+    exits: State<'_, window::ExitRequests>,
+    requests: tauri::ipc::Channel<()>,
     settings: State<'_, Settings>,
     events: State<'_, Events>,
 ) -> Result<Preferences, CommandError> {
+    exits.bind(requests);
     let prefs: Preferences = settings.file.load().map_err(|_| {
         events.report(CommandError::new(
             "preferences.read",
@@ -209,6 +212,30 @@ fn open(app: &AppHandle) {
     }
 }
 
+fn request_exit(app: &AppHandle) {
+    match app.state::<window::ExitRequests>().request() {
+        Ok(true) => {}
+        Ok(false) => app.exit(0),
+        Err(_) => {
+            open(app);
+            app.state::<Events>().report(CommandError::new(
+                "window.exit",
+                "无法确认编辑状态，请先保存工作。",
+            ));
+        }
+    }
+}
+
+#[tauri::command]
+fn confirm_exit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn reveal_editor(app: AppHandle) {
+    open(&app);
+}
+
 fn main() {
     instance::builder(|app, _, _| open(app))
         .setup(|app| {
@@ -222,6 +249,7 @@ fn main() {
             events.record(Level::Info, "app.start", "应用已启动");
             app.manage(updates::Updates::register(app.handle(), &events));
             app.manage(events);
+            app.manage(window::ExitRequests::default());
             app.manage(windows::Windows::new(app.handle()));
             app.manage(text::Tools::default());
             app.manage(downloads::Downloads::default());
@@ -238,7 +266,7 @@ fn main() {
             tray::launcher(TRAY, "Desktop Kit", icon, &menu, open)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => open(app),
-                    "quit" => app.exit(0),
+                    "quit" => request_exit(app),
                     _ => {}
                 })
                 .build(app)?;
@@ -248,8 +276,13 @@ fn main() {
                 .show(&main)?;
             Ok(())
         })
-        .on_page_load(|webview, _| {
+        .on_page_load(|webview, event| {
             if webview.label() == "main" {
+                if matches!(event.event(), tauri::webview::PageLoadEvent::Started) {
+                    if let Some(exits) = webview.try_state::<window::ExitRequests>() {
+                        exits.clear();
+                    }
+                }
                 if let Some(sound) = webview.try_state::<sound::Sound>() {
                     sound.stop(None);
                 }
@@ -296,6 +329,8 @@ fn main() {
             startup_enabled,
             set_startup,
             load_preferences,
+            confirm_exit,
+            reveal_editor,
             save_preferences,
             hide_to_tray
         ])

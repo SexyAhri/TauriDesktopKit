@@ -39,7 +39,7 @@ export function TextTools({ active, installing, onDirty }: Props) {
   const output = useMemo(() => outputText(text, file?.text), [text, file])
   const bytes = useMemo(() => new TextEncoder().encode(output).byteLength, [output])
   const tooLarge = bytes > limit
-  const dirty = !!text && (!file?.name || output !== file.text)
+  const dirty = file?.name ? output !== file.text : !!text
   const locked = busy || installing || !!incoming
   const feedbackText = tooLarge ? "超过 1 MiB，请缩短文本。" : feedback?.message
 
@@ -100,7 +100,7 @@ export function TextTools({ active, installing, onDirty }: Props) {
     if (!next) return
     const same = text === editorText(next.text)
     if (same && source === "paste") return
-    if (text && !same) setIncoming(next)
+    if ((text || dirty) && !same) setIncoming(next)
     else replace(next)
   }
 

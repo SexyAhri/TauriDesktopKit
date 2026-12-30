@@ -75,9 +75,9 @@ pub fn flush(app: &AppHandle) {
 }
 
 pub fn on_event(win: &Window, event: &WindowEvent) {
-    if !matches!(event, WindowEvent::CloseRequested { .. }) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
         return;
-    }
+    };
     let app = win.app_handle();
     flush(app);
     if win.label() != "main" {
@@ -93,8 +93,9 @@ pub fn on_event(win: &Window, event: &WindowEvent) {
         app.state::<Events>()
             .report(CommandError::new("tray.close", "关闭时无法收起到托盘。"));
     }
-    // 主窗决定进程寿命，记录窗即使置顶也不能阻止退出。
-    app.exit(0);
+    // 关闭、Alt+F4 和托盘退出由同一编辑器确认。记录窗不决定进程寿命。
+    api.prevent_close();
+    super::request_exit(app);
 }
 
 #[tauri::command]

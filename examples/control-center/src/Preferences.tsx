@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
+import { useExitRequests } from "@tauri-desktop-kit/react-window"
 import {
   AlignJustify, AppWindow, ListChevronsUpDown, Monitor, Moon,
   Paintbrush, PanelBottomClose, Power, RotateCcw, Sun,
@@ -31,7 +32,8 @@ function differs(a: PreferencesValue, b: PreferencesValue) {
   return a.theme !== b.theme || a.compact !== b.compact || a.closeToTray !== b.closeToTray
 }
 
-export function usePreferences() {
+export function usePreferences(onExit: () => void) {
+  const exitRequests = useExitRequests(onExit)
   const [saved, setSaved] = useState<PreferencesValue>()
   const [value, setValue] = useState(defaults)
   const [phase, setPhase] = useState<"loading" | "unreadable" | "saving" | "ready">("loading")
@@ -48,7 +50,7 @@ export function usePreferences() {
     setError("")
     setMessage("正在读取设置…")
     try {
-      const data = await invoke<PreferencesValue>("load_preferences")
+      const data = await invoke<PreferencesValue>("load_preferences", { requests: exitRequests() })
       setSaved(data)
       setValue(data)
       setMessage("")

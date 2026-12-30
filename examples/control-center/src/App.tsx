@@ -1,6 +1,9 @@
 import { lazy, Suspense, useState } from "react"
 import { AudioLines, Download, FilePenLine, Info, Logs as LogIcon, PanelsTopLeft, Settings2 } from "lucide-react"
 import { DesktopShell } from "@tauri-desktop-kit/react-shell"
+import { ConfirmDialog } from "@tauri-desktop-kit/react-ui"
+import { invoke } from "@tauri-apps/api/core"
+import { describe } from "./errors"
 import { Titlebar } from "./Titlebar"
 import { Preferences, usePreferences } from "./Preferences"
 import { About, useApplicationInfo } from "./About"
@@ -15,8 +18,25 @@ export function App() {
   const [tab, setTab] = useState<"general" | "logs" | "text" | "downloads" | "overlay" | "sound" | "about">("general")
   const [installing, setInstalling] = useState(false)
   const [unsavedText, setUnsavedText] = useState(false)
-  const prefs = usePreferences()
+  const [confirming, setConfirming] = useState(false)
+  const [exitError, setExitError] = useState("")
+  const prefs = usePreferences(requestExit)
   const info = useApplicationInfo()
+
+  function exit() {
+    void invoke("confirm_exit").catch(reason => {
+      setConfirming(true)
+      setExitError(describe(reason))
+    })
+  }
+
+  function requestExit() {
+    if (installing || prefs.phase === "saving") return
+    if (!prefs.dirty && !unsavedText) return exit()
+    setExitError("")
+    setConfirming(true)
+    void invoke("reveal_editor").catch(reason => setExitError(describe(reason)))
+  }
 
   function openPreferences() {
     setTab("general")
@@ -27,6 +47,7 @@ export function App() {
   }
 
   return (
+    <>
     <DesktopShell value={tab} onValueChange={setTab} navigationLabel="设置分类"
       renderTitlebar={toggle => <Titlebar>{toggle}</Titlebar>}
       pages={[
@@ -59,5 +80,11 @@ export function App() {
         },
       ]}
     />
+    <ConfirmDialog open={confirming} title="确定退出？" destructive
+      description={unsavedText && prefs.dirty ? "未另存的文本和未保存的设置将被丢弃。"
+        : unsavedText ? "未另存的文本将被丢弃。" : prefs.dirty ? "未保存的设置将被丢弃。" : "请重试退出。"}
+      error={exitError} cancelLabel="继续编辑" confirmLabel="退出"
+      onCancel={() => setConfirming(false)} onConfirm={exit} />
+    </>
   )
 }
