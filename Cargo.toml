@@ -69,6 +69,7 @@ autostart = ["dep:windows-registry"]
 errors = ["dep:serde"]
 diagnostics = ["paths", "errors", "dep:serde_json"]
 updater = ["dep:tauri-plugin-updater", "dep:reqwest", "dep:tokio", "dep:serde", "dep:serde_json"]
+update-cache = ["updater", "paths", "dep:tempfile"]
 
 [dependencies]
 rustfft = { version = "6.4.1", optional = true }

@@ -12,6 +12,7 @@ fn fixture() -> (UpdateSession, Value) {
 fn fixture_at(origin: &str) -> (UpdateSession, Value) {
     let signed: Value = serde_json::from_str(include_str!("test-signature.json")).unwrap();
     let mut context = mock_context(noop_assets());
+    context.package_info_mut().version = "0.1.0".parse().unwrap();
     context.config_mut().plugins.0.insert(
         "updater".into(),
         json!({
@@ -161,7 +162,7 @@ fn unsaved_work_preserves_verified_bytes_until_discarded() {
     let (session, manifest) = fixture();
     let update = session.updater.restore_update(manifest).unwrap().unwrap();
     update.verify(CONTENT).unwrap();
-    *session.state() = State::Ready(Box::new(update), CONTENT.to_vec());
+    *session.state() = State::Ready(Box::new(update), Arc::new(CONTENT.to_vec()));
     assert_eq!(session.install(|| false), Err(Error::Unsaved));
     assert_eq!(session.status().phase, Phase::Ready);
     assert_eq!(session.status().downloaded, CONTENT.len() as u64);
@@ -169,4 +170,134 @@ fn unsaved_work_preserves_verified_bytes_until_discarded() {
     assert_eq!(session.status().phase, Phase::Idle);
     assert_eq!(session.status().downloaded, 0);
     assert_eq!(session.discard(), Err(Error::InvalidState));
+}
+
+fn ready_session() -> UpdateSession {
+    let (session, mut manifest) = fixture();
+    manifest["notes"] = json!("online only");
+    let update = session.updater.restore_update(manifest).unwrap().unwrap();
+    update.verify(CONTENT).unwrap();
+    *session.state() = State::Ready(Box::new(update), Arc::new(CONTENT.to_vec()));
+    session
+}
+
+#[test]
+fn installer_failure_keeps_verified_bytes_for_explicit_retry() {
+    let session = ready_session();
+    let result = session.handoff(
+        || true,
+        |update, bytes| {
+            update.verify(bytes).unwrap();
+            assert_eq!(session.status().phase, Phase::Installing);
+            Err(Error::Install)
+        },
+    );
+    assert_eq!(result, Err(Error::Install));
+    assert_eq!(session.status().phase, Phase::Ready);
+    session
+        .handoff(
+            || true,
+            |_, bytes| {
+                assert_eq!(bytes, CONTENT);
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(session.status().phase, Phase::Installed);
+}
+
+#[cfg(feature = "update-cache")]
+#[test]
+fn restart_verifies_cached_bytes_version_and_origin_without_network() {
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("update.bin");
+    let cache = UpdateCache::new(&path);
+    let (session, _) = fixture();
+    assert!(!cache.restore(&session).unwrap());
+    assert!(matches!(cache.save(&session), Err(CacheError::State)));
+    cache.save(&ready_session()).unwrap();
+    let valid = fs::read(&path).unwrap();
+    assert!(cache.restore(&session).unwrap());
+    assert_eq!(session.status().phase, Phase::Ready);
+    assert!(session.status().notes.is_none());
+    assert!(matches!(cache.restore(&session), Err(CacheError::State)));
+    tauri::async_runtime::block_on(session.on_launch(LaunchPolicy::Download)).unwrap();
+    assert_eq!(session.status().phase, Phase::Ready);
+    cache.discard(&session).unwrap();
+    assert!(!path.exists());
+    assert_eq!(session.status().phase, Phase::Idle);
+    let mut tampered = valid.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    fs::write(&path, &tampered).unwrap();
+    assert!(matches!(
+        cache.restore(&session),
+        Err(CacheError::Signature)
+    ));
+    assert_eq!(session.status().phase, Phase::Idle);
+    let mut changed = valid.clone();
+    let pos = changed.windows(5).position(|v| v == b"0.3.1").unwrap();
+    changed[pos..pos + 5].copy_from_slice(b"0.3.2");
+    fs::write(&path, &changed).unwrap();
+    assert!(matches!(
+        cache.restore(&session),
+        Err(CacheError::Signature)
+    ));
+    changed[pos..pos + 5].copy_from_slice(b"0.0.1");
+    fs::write(&path, &changed).unwrap();
+    assert!(!cache.restore(&session).unwrap());
+    assert!(!path.exists());
+    let mut bad_url = valid.clone();
+    let pos = bad_url.windows(8).position(|v| v == b"https://").unwrap();
+    bad_url[pos..pos + 8].copy_from_slice(b"http://a");
+    fs::write(&path, &bad_url).unwrap();
+    assert!(matches!(
+        cache.restore(&session),
+        Err(CacheError::Transport)
+    ));
+    let mut bad_header = valid[..16].to_vec();
+    bad_header[8..].copy_from_slice(&u64::MAX.to_le_bytes());
+    fs::write(&path, bad_header).unwrap();
+    assert!(matches!(cache.restore(&session), Err(CacheError::Format)));
+    fs::write(&path, &valid[..8]).unwrap();
+    assert!(matches!(cache.restore(&session), Err(CacheError::Format)));
+    cache.clear().unwrap();
+    cache.clear().unwrap();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn launch_modes_only_check_or_download_once_and_never_install() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+    for (policy, expected, requests) in [
+        (LaunchPolicy::Manual, Phase::Idle, 0),
+        (LaunchPolicy::Check, Phase::Available, 1),
+        (LaunchPolicy::Download, Phase::Ready, 2),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (session, manifest) = fixture_at(&format!("http://{}", listener.local_addr().unwrap()));
+        let serve = thread::spawn(move || {
+            let body = serde_json::to_vec(&manifest).unwrap();
+            for i in 0..requests {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut data = [0; 4096];
+                assert!(stream.read(&mut data).unwrap() > 0);
+                let payload = if i == 0 { &body[..] } else { CONTENT };
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", payload.len()).unwrap();
+                stream.write_all(payload).unwrap();
+            }
+        });
+        tauri::async_runtime::block_on(session.on_launch(policy)).unwrap();
+        serve.join().unwrap();
+        assert_eq!(session.status().phase, expected);
+        tauri::async_runtime::block_on(session.on_launch(policy)).unwrap();
+        assert_eq!(session.status().phase, expected);
+    }
 }

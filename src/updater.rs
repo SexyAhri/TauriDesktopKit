@@ -1,10 +1,10 @@
-//! 手动更新会话。由宿主注册、绑定命令并在安装前确认当前工作已保存。
+//! 签名更新会话。由宿主注册、选择启动策略并在安装前确认当前工作已保存。
 //! 除版本、发行说明和进度外，更新清单、地址和安装包都留在原生侧。
 
 use reqwest::Url;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 use tauri::{AppHandle, Runtime};
@@ -13,6 +13,21 @@ use tokio::sync::oneshot;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "update-cache")]
+mod cache;
+#[cfg(feature = "update-cache")]
+pub use cache::{CacheError, UpdateCache};
+
+/// Opt in per host. No mode performs an unattended installation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchPolicy {
+    #[default]
+    Manual,
+    Check,
+    Download,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -110,7 +125,7 @@ enum State {
         downloaded: u64,
         total: Option<u64>,
     },
-    Ready(Box<Update>, Vec<u8>),
+    Ready(Box<Update>, Arc<Vec<u8>>),
     Installing,
     Installed,
     Cancelled,
@@ -276,8 +291,32 @@ impl UpdateSession {
         self.state().status()
     }
 
+    /// Call once from the host's startup task after optional cache recovery.
+    /// Only a fresh idle session can be claimed. A recovered download wins.
+    pub async fn on_launch(&self, policy: LaunchPolicy) -> Result<(), Error> {
+        if policy == LaunchPolicy::Manual {
+            return Ok(());
+        }
+        let cancel = {
+            let mut state = self.state();
+            if !matches!(*state, State::Idle) {
+                return Ok(());
+            }
+            state.start_check()?
+        };
+        self.run_check(cancel).await?;
+        if policy == LaunchPolicy::Download && self.status().phase == Phase::Available {
+            self.download().await?;
+        }
+        Ok(())
+    }
+
     pub async fn check(&self) -> Result<(), Error> {
         let cancel = self.state().start_check()?;
+        self.run_check(cancel).await
+    }
+
+    async fn run_check(&self, cancel: oneshot::Receiver<()>) -> Result<(), Error> {
         let operation = InFlight::new(self);
         let result = tokio::select! {
             _ = cancel => Ok(State::Cancelled),
@@ -330,7 +369,7 @@ impl UpdateSession {
         };
         let result = match bytes {
             None => Ok(State::Cancelled),
-            Some(Ok(bytes)) => Ok(State::Ready(update, bytes)),
+            Some(Ok(bytes)) => Ok(State::Ready(update, Arc::new(bytes))),
             Some(Err(error)) => Err(download_error(error)),
         };
         operation.finish(result)
@@ -353,6 +392,16 @@ impl UpdateSession {
     /// 用户明确确认后调用。宿主先保证不再编辑，然后用 can_exit 核实保存结果。
     /// Windows 交接成功后退出当前进程，由安装器重启。其他平台成功返回后由宿主重启。
     pub fn install(&self, can_exit: impl FnOnce() -> bool) -> Result<(), Error> {
+        self.handoff(can_exit, |update, bytes| {
+            update.install(bytes).map_err(|_| Error::Install)
+        })
+    }
+
+    fn handoff(
+        &self,
+        can_exit: impl FnOnce() -> bool,
+        install: impl FnOnce(&Update, &[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if !can_exit() {
             return Err(Error::Unsaved);
         }
@@ -367,11 +416,13 @@ impl UpdateSession {
             };
             (update, bytes)
         };
-        let result = update
-            .install(bytes)
-            .map(|_| State::Installed)
-            .map_err(|_| Error::Install);
-        self.state().finish(result)
+        match install(&update, bytes.as_slice()) {
+            Ok(()) => self.state().finish(Ok(State::Installed)),
+            Err(error) => {
+                *self.state() = State::Ready(update, bytes);
+                Err(error)
+            }
+        }
     }
 }
 
