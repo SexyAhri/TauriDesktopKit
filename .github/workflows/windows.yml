@@ -1,0 +1,48 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check scaffold and exported library
+        shell: pwsh
+        run: |
+          npm.cmd test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $file = npm.cmd pack --silent --pack-destination $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = Join-Path $env:RUNNER_TEMP $file
+          $dest = Join-Path $env:RUNNER_TEMP KitExport
+          npx.cmd --yes --offline --package $package create-tauri-desktop-kit $dest --vendor-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo metadata --no-deps --format-version 1 --manifest-path "$dest/vendor/tauri-desktop-kit/Cargo.toml" | Out-Null
+      - name: Install control center dependencies
+        run: npm ci --prefix examples/control-center --no-audit --no-fund
+      - name: Build control center frontend
+        run: npm run build --prefix examples/control-center
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Check all targets and features
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Test default library
+        run: cargo test --locked --no-default-features
+      - name: Test workspace
+        run: cargo test --locked --workspace --all-features
+      - name: Build desktop example
+        run: cargo build --locked -p desktop-kit-demo
