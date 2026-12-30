@@ -13,6 +13,7 @@
   "dependencies": {
     "@shadcn/react": "^0.2.0",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-desktop-kit/i18n": "file:../../packages/i18n",
     "@tauri-desktop-kit/react-shell": "file:../../packages/react-shell",
     "@tauri-desktop-kit/react-ui": "file:../../packages/react-ui",
     "@tauri-desktop-kit/react-window": "file:../../packages/react-window",

@@ -12,7 +12,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "test": "node --test scaffold/test/*.test.mjs",
+    "test": "node --experimental-strip-types --test scaffold/test/*.test.mjs",
     "create": "node scaffold/cli.mjs"
   },
   "files": [

@@ -6,7 +6,7 @@ import { brand } from "./brand.mjs"
 const root = fileURLToPath(new URL("../", import.meta.url))
 const read = file => readFileSync(join(root, file), "utf8").replaceAll("\r\n", "\n")
 const manifest = read("Cargo.toml")
-const packages = ["react-shell", "react-ui", "react-window", "theme"]
+const packages = ["i18n", "react-shell", "react-ui", "react-window", "theme"]
 const json = obj => JSON.stringify(obj, null, 2) + "\n"
 const quoted = JSON.stringify
 const slash = path => path.replaceAll("\\", "/")

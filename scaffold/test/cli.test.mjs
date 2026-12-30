@@ -72,7 +72,7 @@ function dependency(app) {
 
 function checkPackages(app, source = join(app, 'vendor')) {
   const { dependencies } = json(app, 'package.json')
-  for (const name of ['react-ui', 'react-shell', 'react-window', 'theme']) {
+  for (const name of ['i18n', 'react-ui', 'react-shell', 'react-window', 'theme']) {
     const key = '@tauri-desktop-kit/' + name
     const spec = dependencies[key]
     assert.match(spec, /^file:/)
@@ -118,7 +118,7 @@ test('standalone export matches every vendored application file and its source v
     assert.deepEqual(readFileSync(join(standalone, file)), readFileSync(join(bundled, file)), file)
   }
   const npm = {}
-  for (const pkg of ['react-shell', 'react-ui', 'react-window', 'theme']) {
+  for (const pkg of ['i18n', 'react-shell', 'react-ui', 'react-window', 'theme']) {
     const info = json(root, 'packages/' + pkg + '/package.json')
     npm[info.name] = info.version
   }
