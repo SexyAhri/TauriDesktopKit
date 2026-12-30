@@ -167,15 +167,15 @@ debug = 0
 
 function configure(files, title, identifier, port, { custom, tray, widget }) {
   const permissions = ["note-actions"]
-  const commands = ["load_note", "save_note"]
+  const commands = ["load_note", "save_note", "confirm_exit"]
   if (custom) {
     commands.push("close_window")
     for (const action of ["start-dragging", "internal-toggle-maximize", "minimize", "is-maximized", "toggle-maximize"]) {
       permissions.push("core:window:allow-" + action)
     }
   }
-  if (tray) commands.push("quit_app")
-  if (widget) commands.push("set_clock")
+  if (tray) commands.push("reveal_editor")
+  if (widget) commands.push("set_clock", "clock_enabled")
   files.set("src-tauri/permissions/note-actions.toml", `[[permission]]
 identifier = "note-actions"
 description = "Actions available in the main window."
@@ -248,6 +248,8 @@ export function generate(directory, options = {}) {
     features.add(id)
   }
   const flags = { tray, widget, custom: window === "custom",
+    legacy: options.tag === "v1.1.0" || options["registry-version"] === "0.1.0" ||
+      options.rev === "f388c610f74cce5f148752d8e1fd905c9ce76c17",
     single: features.has("single-instance"), layout: features.has("window-state") }
   const dep = dependency(options, dest)
 
@@ -264,6 +266,10 @@ export function generate(directory, options = {}) {
   files.set("src/main.tsx", render("main.tsx", flags))
   files.set("src/style.css", render("style.css", flags))
   files.set("src-tauri/src/main.rs", render("main.rs", flags))
+  if (flags.legacy) {
+    files.set("src-tauri/src/exit.rs", read("src/window/exit.rs"))
+    files.set("src-tauri/src/exit.LICENSE", read("LICENSE"))
+  }
   if (widget) files.set("src-tauri/src/clock.rs", render("clock.rs", flags))
   files.set("index.html", `<!doctype html>
 <html lang="zh-CN">
@@ -311,7 +317,7 @@ Windows 需要 Node.js 22.13+、npm、Rust MSVC、Visual Studio C++ 构建工具
 ## 使用
 
 Ctrl+S 保存便签和主题到应用配置目录中的 preferences.json。正文上限为 1 MiB。
-${tray ? "关闭主窗会收起到托盘，再次启动可唤起应用。托盘菜单退出会放弃未保存的内容。" : "关闭主窗退出应用，使用系统关闭命令前请先保存。"}
+${tray ? "关闭主窗会收起到托盘，再次启动可唤起应用。" : "关闭主窗退出应用。"}退出或重新读取前会确认是否丢弃未保存的更改。
 ${widget ? "Windows 下可点时钟开关在主屏右上角显示或关闭穿透时钟。\n" : ""}
 ## 修改项目
 

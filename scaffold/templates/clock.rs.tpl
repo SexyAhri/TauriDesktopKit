@@ -7,6 +7,12 @@ const SIZE: (u32, u32) = (168, 64);
 #[derive(Default)]
 pub struct Clock(Mutex<Option<Overlay>>);
 
+#[tauri::command]
+pub async fn clock_enabled(app: AppHandle, clock: State<'_, Clock>) -> Result<bool, String> {
+    let active = clock.0.lock().await;
+    Ok(active.is_some() && app.get_webview_window(LABEL).is_some())
+}
+
 fn message(error: overlay::Error) -> String {
     match error {
         overlay::Error::Unsupported => "桌面时钟仅支持 Windows。",

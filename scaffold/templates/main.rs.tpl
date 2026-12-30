@@ -13,6 +13,11 @@ use tauri::{Manager, State};
 use tauri_desktop_kit::window_state::WindowState;
 // #endif
 use tauri_desktop_kit::{preferences::PreferencesFile, window};
+// #if legacy
+mod exit;
+// #else
+use tauri_desktop_kit::window as exit;
+// #endif
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,7 +35,12 @@ struct Note {
 }
 
 #[tauri::command]
-fn load_note(file: State<'_, PreferencesFile>) -> Result<Note, String> {
+fn load_note(
+    file: State<'_, PreferencesFile>,
+    exits: State<'_, exit::ExitRequests>,
+    requests: tauri::ipc::Channel<()>,
+) -> Result<Note, String> {
+    exits.bind(requests);
     file.load().map_err(|_| {
         "无法读取便签，请检查 preferences.json 的格式与读取权限。原文件已保留。".into()
     })
@@ -60,12 +70,29 @@ fn open(app: &tauri::AppHandle) {
 }
 
 // #endif
+fn request_exit(app: &tauri::AppHandle) {
+    match app.state::<exit::ExitRequests>().request() {
+        Ok(false) => app.exit(0),
+        Ok(true) => {}
+        Err(_) => {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = window::reveal(&main);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn confirm_exit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 // #if tray
 const TRAY: &str = "launcher";
 
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
+fn reveal_editor(app: tauri::AppHandle) {
+    open(&app);
 }
 
 fn install_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -83,7 +110,7 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     tauri_desktop_kit::tray::launcher(TRAY, title, icon.clone(), &menu, open)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => open(app),
-            "quit" => app.exit(0),
+            "quit" => request_exit(app),
             _ => {}
         })
         .build(app)?;
@@ -99,6 +126,7 @@ fn main() {
     // #endif
         .setup(|app| {
             app.manage(PreferencesFile::for_app(app.handle())?);
+            app.manage(exit::ExitRequests::default());
             // #if widget
             app.manage(clock::Clock::default());
             // #endif
@@ -120,31 +148,42 @@ fn main() {
             main.show()?;
             Ok(())
         })
-        // #if tray
+        .on_page_load(|page, event| {
+            if page.label() == "main" && matches!(event.event(), tauri::webview::PageLoadEvent::Started) {
+                if let Some(exits) = page.try_state::<exit::ExitRequests>() {
+                    exits.clear();
+                }
+            }
+        })
         .on_window_event(|win, event| {
             if win.label() != "main" {
                 return;
             }
-            let _ = tauri_desktop_kit::tray::hide_on_close(win, event, TRAY);
-            // #if widget
-            // 托盘不可用时主窗口会真正关闭，不让时钟单独留在后台。
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                win.app_handle().exit(0);
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // #if tray
+                if win.app_handle().tray_by_id(TRAY).is_some()
+                    && tauri_desktop_kit::tray::hide_on_close(win, event, TRAY).is_ok()
+                {
+                    return;
+                }
+                // #endif
+                api.prevent_close();
+                request_exit(win.app_handle());
             }
-            // #endif
         })
-        // #endif
         .invoke_handler(tauri::generate_handler![
             load_note,
             save_note, // 读取失败时前端应禁用保存，以免覆盖原文件。
+            confirm_exit,
             // #if custom
             close_window,
             // #endif
             // #if tray
-            quit_app,
+            reveal_editor,
             // #endif
             // #if widget
             clock::set_clock,
+            clock::clock_enabled,
             // #endif
         ])
         // #if layout

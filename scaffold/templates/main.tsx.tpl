@@ -2,7 +2,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { invoke } from "@tauri-apps/api/core"
 import { ActionBar } from "@tauri-desktop-kit/react-shell"
-import { Button, SegmentedControl } from "@tauri-desktop-kit/react-ui"
+import { Button, ConfirmDialog, SegmentedControl } from "@tauri-desktop-kit/react-ui"
+import { useExitRequests } from "@tauri-desktop-kit/react-window"
 import { applyAppearance, type Appearance } from "@tauri-desktop-kit/theme"
 import { Monitor, Moon, NotebookPen, RotateCw, Save, Sun } from "lucide-react"
 // #if custom
@@ -32,6 +33,8 @@ function App() {
   const [busy, setBusy] = useState<"load" | "save" | null>("load")
   const [noteError, setNoteError] = useState("")
   const [readFailed, setReadFailed] = useState(false)
+  const [decision, setDecision] = useState<"reload" | "exit">()
+  const exitRequests = useExitRequests(quit)
   const dirty = !!saved && (draft.text !== saved.text || draft.theme !== saved.theme)
   const locked = !saved || readFailed || busy === "load"
 
@@ -43,7 +46,7 @@ function App() {
     setBusy("load")
     setNoteError("")
     try {
-      const note = await invoke<Note>("load_note")
+      const note = await invoke<Note>("load_note", { requests: exitRequests() })
       setSaved(note)
       setDraft(note)
       setReadFailed(false)
@@ -58,7 +61,7 @@ function App() {
   useEffect(() => { void load() }, [])
 
   async function save() {
-    if (locked || !dirty || busy) return
+    if (locked || !dirty || busy || decision) return
     setBusy("save")
     setNoteError("")
     try {
@@ -85,21 +88,31 @@ function App() {
     return () => window.removeEventListener("keydown", onShortcut)
   }, [])
 
+  function quit() {
+    if (busy === "save") return
+    if (!dirty) return void exit()
+    setDecision("exit")
 // #if tray
-  async function quit() {
-    if (busy === "save" || (dirty && !window.confirm("放弃未保存的更改并退出？"))) return
+    void invoke("reveal_editor").catch(reason => setNoteError(String(reason)))
+// #endif
+  }
+
+  async function exit() {
     try {
-      await invoke("quit_app")
+      await invoke("confirm_exit")
     } catch (reason) {
       setNoteError("退出失败 · " + String(reason))
     }
   }
 
-// #endif
 // #if widget
   const [clock, setClock] = useState(false)
-  const [switching, setSwitching] = useState(false)
+  const [switching, setSwitching] = useState(true)
   const [clockError, setClockError] = useState("")
+  useEffect(() => {
+    void invoke<boolean>("clock_enabled").then(setClock)
+      .catch(reason => setClockError(String(reason))).finally(() => setSwitching(false))
+  }, [])
   async function toggleClock() {
     setSwitching(true)
     setClockError("")
@@ -126,17 +139,15 @@ function App() {
 // #if tray
         labels={{ close: "收起到托盘" }} requestClose={() => invoke<void>("close_window")} />
 // #else
-        requestClose={async () => {
-          if (busy === "save" || (dirty && !window.confirm("放弃未保存的更改并关闭？"))) return
-          await invoke("close_window")
-        }} />
+        requestClose={() => invoke<void>("close_window")} />
 // #endif
 // #endif
       <div className="tools">
         <label htmlFor="note"><NotebookPen aria-hidden />便签</label>
         <Button id="reload" size="icon-sm" variant="ghost" aria-label="重新读取" title="重新读取"
           disabled={locked || !!busy} onClick={() => {
-            if (!dirty || window.confirm("放弃未保存的更改，重新读取便签？")) void load()
+            if (dirty) setDecision("reload")
+            else void load()
           }}>
           <RotateCw aria-hidden />
         </Button>
@@ -171,6 +182,15 @@ function App() {
           </Button>
         )}
       </ActionBar>
+      <ConfirmDialog open={!!decision} destructive title={decision === "exit" ? "确定退出？" : "重新读取便签？"}
+        description="未保存的更改将被丢弃。" cancelLabel="继续编辑"
+        confirmLabel={decision === "exit" ? "退出" : "重新读取"}
+        onCancel={() => setDecision(undefined)}
+        onConfirm={() => {
+          setDecision(undefined)
+          if (decision === "exit") void exit()
+          else void load()
+        }} />
     </main>
   )
 }

@@ -254,11 +254,24 @@ for (const template of ['desktop', 'tray', 'widget']) {
       assert.match(code, /load_note/)
       assert.match(code, /save_note/)
       assert.equal(code.includes('close_window'), custom)
-      assert.equal(code.includes('quit_app'), tray)
+      assert.match(code, /confirm_exit/)
+      assert.equal(code.includes('reveal_editor'), tray)
+      assert.equal(code.includes('clock_enabled'), widget)
       assert.equal(code.includes('set_clock'), widget)
     }
+    assert.match(rust, /api\.prevent_close\(\)/)
+    assert.match(rust, /exits\.bind\(requests\)/)
+    if (tray) assert.match(rust, /"quit" => request_exit\(app\)/)
+    assert.doesNotMatch(ui, /window\.confirm/)
   })
 }
+
+test('the first Git release can use the new editor exit protocol without new Rust APIs', t => {
+  const app = create(workspace(t), 'previous', '--git', git, '--tag', 'v1.1.0')
+  assert.match(read(app, 'src-tauri/src/main.rs'), /mod exit;/)
+  assert.equal(read(app, 'src-tauri/src/exit.rs'), read(root, 'src/window/exit.rs').replaceAll('\r\n', '\n'))
+  assert.match(read(app, 'src-tauri/src/exit.LICENSE'), /MIT License/)
+})
 
 test('explicit Rust sources omit the vendored crate and retain UI packages', t => {
   const cwd = workspace(t)
