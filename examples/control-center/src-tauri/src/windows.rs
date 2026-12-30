@@ -7,16 +7,19 @@ use tauri_desktop_kit::{
     errors::CommandError,
     events::Topic,
     tray,
-    window::{self, WindowLauncher},
+    window::{self, IdleWindow, WindowLauncher},
     window_effects::{self, Applied, Material},
     window_state::{MissingDisplay, WindowState},
 };
 
 const LOGS: &str = "logs";
+const REUSE: std::time::Duration = std::time::Duration::from_secs(8);
 
 pub struct Windows {
     layouts: Option<WindowState>,
     logs: WindowLauncher,
+    log_idle: IdleWindow,
+    clock_idle: IdleWindow,
 }
 
 impl Windows {
@@ -33,6 +36,16 @@ impl Windows {
         Self {
             layouts,
             logs: WindowLauncher::new(LOGS),
+            log_idle: IdleWindow::default(),
+            clock_idle: IdleWindow::default(),
+        }
+    }
+
+    fn idle(&self, label: &str) -> Option<&IdleWindow> {
+        match label {
+            LOGS => Some(&self.log_idle),
+            "clock" => Some(&self.clock_idle),
+            _ => None,
         }
     }
 
@@ -162,6 +175,14 @@ pub fn on_event(win: &Window, event: &WindowEvent) {
     };
     let app = win.app_handle();
     flush(app);
+    if win.label() == LOGS {
+        if let Some(logs) = app.get_webview_window(LOGS) {
+            if logs.set_always_on_top(false).is_ok() && park(&logs).is_ok() {
+                api.prevent_close();
+            }
+        }
+        return;
+    }
     if win.label() != "main" {
         return;
     }
@@ -180,21 +201,61 @@ pub fn on_event(win: &Window, event: &WindowEvent) {
     super::request_exit(app);
 }
 
+// Native hiding alone does not update document.visibilityState in WebView2.
+// The page unmounts its contents while parked, leaving one wake-up listener.
+#[tauri::command]
+pub fn tool_active(window: WebviewWindow, windows: State<'_, Windows>) -> bool {
+    windows
+        .idle(window.label())
+        .is_some_and(|slot| !slot.pending())
+}
+
+pub fn park(window: &WebviewWindow) -> tauri::Result<()> {
+    let app = window.app_handle();
+    let windows = app.state::<Windows>();
+    let slot = windows
+        .idle(window.label())
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let activity = Topic::new("tool-activity")?;
+    window.hide()?;
+    slot.release_after(window, REUSE);
+    if let Err(error) = activity.send(app, window.label(), &false) {
+        slot.cancel();
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub fn wake(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    let windows = app.state::<Windows>();
+    if windows.idle(label).is_some_and(IdleWindow::cancel) {
+        if let Some(window) = app.get_webview_window(label) {
+            if let Err(error) = Topic::new("tool-activity")?.send(app, label, &true) {
+                let _ = window.destroy();
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn open_log_window(
     app: AppHandle,
     windows: State<'_, Windows>,
 ) -> Result<(), CommandError> {
+    let failed = |_| {
+        app.state::<Events>().report(CommandError::new(
+            "window.logs.open",
+            "无法打开运行记录窗口，请重试。",
+        ))
+    };
+    wake(&app, LOGS).map_err(failed)?;
     windows
         .logs
         .open(&app, |win| windows.prepare(win))
         .await
-        .map_err(|_| {
-            app.state::<Events>().report(CommandError::new(
-                "window.logs.open",
-                "无法打开运行记录窗口，请重试。",
-            ))
-        })
+        .map_err(failed)
 }
 
 #[tauri::command]

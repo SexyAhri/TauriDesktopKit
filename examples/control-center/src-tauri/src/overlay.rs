@@ -142,15 +142,19 @@ impl Session {
 
     async fn apply(&mut self, app: &AppHandle, options: Options) -> Result<(), CommandError> {
         if !options.enabled {
-            if let Some(controller) = &self.controller {
-                let _ = controller.hide().await;
+            if let Some(controller) = self.controller.take() {
+                let detached = controller.hide().await.is_ok();
+                if let Some(win) = app.get_webview_window(LABEL) {
+                    if !detached || super::windows::park(&win).is_err() {
+                        win.destroy().map_err(|_| public(overlay::Error::Window))?;
+                    }
+                }
             }
-            if let Some(win) = app.get_webview_window(LABEL) {
-                win.destroy().map_err(|_| public(overlay::Error::Window))?;
-            }
-            self.controller = None;
         } else {
-            if app.get_webview_window(LABEL).is_none() {
+            super::windows::wake(app, LABEL).map_err(|_| public(overlay::Error::Window))?;
+            if let Some(win) = app.get_webview_window(LABEL) {
+                self.controller.get_or_insert_with(|| Overlay::new(win));
+            } else {
                 let builder =
                     overlay::builder(app, LABEL, WebviewUrl::App("index.html".into()), SIZE)
                         .map_err(public)?

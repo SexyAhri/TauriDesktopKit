@@ -83,6 +83,7 @@ async function tray(qa) {
 
 async function windows(qa, cycle, pids) {
   const { main } = qa
+  const retained = qa.context.pages().filter(page => page !== main)
   await main.locator("#nav-logs").click()
   const start = performance.now()
   await main.locator("#open-log-window").click()
@@ -97,19 +98,21 @@ async function windows(qa, cycle, pids) {
   const clockMs = round(performance.now() - clockStart)
   await main.locator("#overlay-enabled[aria-checked=true]:enabled").waitFor()
   assert.equal(qa.context.pages().length, 3)
+  if (retained.length === 2) {
+    assert(retained.includes(logs) && retained.includes(clock), "Expected the same tool windows during rapid reuse")
+  }
   if (cycle === 1) {
     report.pages.logs = await resources(logs)
     report.pages.clock = await resources(clock)
     await sample(qa, "three-windows", pids)
   }
   await main.locator("#overlay-enabled").click()
-  await until("clock closed", () => clock.isClosed())
+  await clock.locator("#root:empty").waitFor({ state: "attached" })
   await logs.locator("#close").click()
-  await until("log window closed", () => logs.isClosed())
-  await until("only main remains", () => qa.context.pages().length === 1)
+  await logs.locator("#root:empty").waitFor({ state: "attached" })
   await main.locator("#nav-general").click()
   await main.locator("#options:enabled").waitFor()
-  await record("windows", { cycle, logMs, clockMs })
+  await record("windows", { cycle, logMs, clockMs, reused: retained.length === 2 })
   assert.deepEqual(qa.issues, [])
 }
 
@@ -144,12 +147,16 @@ async function exercise(qa, pids) {
       await sample(qa, "cycle-" + cycle, pids)
     }
   }
+  await until("idle tools released", () => qa.context.pages().length === 1)
   await idle(qa, pids, "settled-idle", 10000)
   for (let minute = 1; minute <= minutes; minute++) {
     await idle(qa, pids, "minute-" + minute, 60000)
     if (minute % 5 === 0) await windows(qa, cycles + minute / 5, pids)
   }
-  if (minutes) await idle(qa, pids, "long-idle", 10000)
+  if (minutes) {
+    await until("idle tools released", () => qa.context.pages().length === 1)
+    await idle(qa, pids, "long-idle", 10000)
+  }
   await main.locator("#close").click()
   const dialog = main.getByRole("alertdialog")
   await dialog.waitFor()

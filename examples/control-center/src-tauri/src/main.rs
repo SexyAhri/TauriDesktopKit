@@ -297,6 +297,7 @@ fn main() {
             windows::move_to_display,
             windows::close_current_window,
             windows::window_appearance,
+            windows::tool_active,
             windows::apply_material,
             windows::set_log_pin,
             updates::update_status,

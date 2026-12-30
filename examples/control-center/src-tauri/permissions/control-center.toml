@@ -43,4 +43,4 @@ commands.allow = ["set_log_pin"]
 
 [[permission]]
 identifier = "appearance"
-commands.allow = ["window_appearance"]
+commands.allow = ["window_appearance", "tool_active"]
