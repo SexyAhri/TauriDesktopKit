@@ -1,3 +1,4 @@
+import { feedback as localize, useMessages } from "./language"
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
@@ -27,6 +28,7 @@ function outputText(value: string, original?: string) {
 }
 
 export function TextTools({ active, installing, onDirty }: Props) {
+  const { t, locale } = useMessages()
   const [text, setText] = useState("")
   const [file, setFile] = useState<Document>()
   const [incoming, setIncoming] = useState<Document>()
@@ -133,78 +135,78 @@ export function TextTools({ active, installing, onDirty }: Props) {
   }
 
   async function save() {
-    const saved = await invoke<Saved | null>("save_text", { text: output, notify })
+    const saved = await invoke<Saved | null>("save_text", { text: output, notify, english: locale === "en-US" })
     if (!saved) return
     setFile({ text: output, name: saved.name })
     setFeedback({ message: saved.warning ?? "已保存", error: !!saved.warning })
   }
 
   return (
-    <section className="text-tools" aria-label="文本暂存" inert={installing} aria-busy={busy}>
+    <section className="text-tools" aria-label={t("文本暂存")} inert={installing} aria-busy={busy}>
       <div className="text-workspace">
         <div className="text-toolbar">
           <div className="text-shortcut">
-            <label htmlFor="text-shortcut"><Keyboard aria-hidden />唤起主窗</label>
+            <label htmlFor="text-shortcut"><Keyboard aria-hidden />{t("唤起主窗")}</label>
             {shortcut || busy ? (
               <Select value={shortcut?.selected ?? "off"} disabled={locked || !shortcut}
                 onValueChange={next => void run(() => changeShortcut(next))}>
-                <SelectTrigger id="text-shortcut" size="sm" aria-label="唤起主窗快捷键" title="全局快捷键，仅本次运行有效">
+                <SelectTrigger id="text-shortcut" size="sm" aria-label={t("唤起主窗快捷键")} title={t("全局快捷键，仅本次运行有效")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectLabel>仅本次运行有效</SelectLabel>
-                    <SelectItem value="off">关闭</SelectItem>
+                    <SelectLabel>{t("仅本次运行有效")}</SelectLabel>
+                    <SelectItem value="off">{t("停用")}</SelectItem>
                     {shortcut?.choices.map(key => <SelectItem key={key} value={key}>{key}</SelectItem>)}
                   </SelectGroup>
                 </SelectContent>
               </Select>
-            ) : <Button variant="outline" size="sm" onClick={() => void run(readShortcut)}>重新读取</Button>}
+            ) : <Button variant="outline" size="sm" onClick={() => void run(readShortcut)}>{t("重新读取")}</Button>}
           </div>
-          <div className="text-actions" role="group" aria-label="文本操作">
+          <div className="text-actions" role="group" aria-label={t("文本操作")}>
             <Button id="text-open" variant="ghost" size="sm" disabled={locked} onClick={() => void run(() => receive("open"))}>
-              <FolderOpen />打开
+              <FolderOpen />{t("打开")}
             </Button>
             <Button id="text-paste" variant="ghost" size="sm" disabled={locked} onClick={() => void run(() => receive("paste"))}>
-              <ClipboardPaste />粘贴
+              <ClipboardPaste />{t("粘贴")}
             </Button>
             <Button id="text-copy" variant="ghost" size="sm" disabled={locked || tooLarge || !text}
-              title="复制全文" onClick={() => void run(copy)}><Copy />复制</Button>
+              title={t("复制全文")} onClick={() => void run(copy)}><Copy />{t("复制")}</Button>
           </div>
         </div>
-        {dropError && <p role="alert" className="problem">{dropError}</p>}
+        {dropError && <p role="alert" className="problem">{t(dropError)}</p>}
         {incoming && (
-          <div className="text-replace" role="group" aria-label="替换文本"
+          <div className="text-replace" role="group" aria-label={t("替换文本")}
             onKeyDown={event => { if (event.key === "Escape") setIncoming(undefined) }}>
-            <span role="alert">替换当前文本？</span>
-            <Button id="text-keep" autoFocus size="sm" variant="outline" onClick={() => setIncoming(undefined)}>保留</Button>
-            <Button id="text-replace" size="sm" onClick={() => replace(incoming)}>替换</Button>
+            <span role="alert">{t("替换当前文本？")}</span>
+            <Button id="text-keep" autoFocus size="sm" variant="outline" onClick={() => setIncoming(undefined)}>{t("保留")}</Button>
+            <Button id="text-replace" size="sm" onClick={() => replace(incoming)}>{t("替换")}</Button>
           </div>
         )}
         <div className="text-paper">
-          <textarea id="scratch-text" ref={editor} aria-label="文本内容" aria-describedby="text-info"
+          <textarea id="scratch-text" ref={editor} aria-label={t("文本内容")} aria-describedby="text-info"
             readOnly={locked} value={text} spellCheck={false} autoComplete="off"
-            placeholder={dropError ? "输入文本，或打开 TXT、MD 文件" : "输入文本，或拖入 TXT、MD 文件"}
+            placeholder={dropError ? t("输入文本，或打开 TXT、MD 文件") : t("输入文本，或拖入 TXT、MD 文件")}
             onChange={event => {
               setText(event.target.value)
               setFeedback(undefined)
             }} />
           <div id="text-info">
             <FileText aria-hidden />
-            <span className="text-name" title={file?.name}>{file?.name || "未命名"}</span>
-            {dirty && <span className="text-unsaved">未另存，退出时清空</span>}
+            <span className="text-name" title={file?.name}>{file?.name || t("未命名")}</span>
+            {dirty && <span className="text-unsaved">{t("未另存，退出时清空")}</span>}
             <span className="text-size">{bytes < 1024 ? bytes + " B" : (bytes / 1024).toFixed(1) + " KiB"}</span>
           </div>
         </div>
       </div>
-      <ActionBar statusId="text-feedback" error={tooLarge || feedback?.error} status={feedbackText}
+      <ActionBar statusId="text-feedback" error={tooLarge || feedback?.error} status={localize(t, feedbackText)}
         leading={
           <label className="text-notify" htmlFor="text-notify">
-            <Switch id="text-notify" checked={notify} disabled={locked} onCheckedChange={setNotify} />保存后通知
+            <Switch id="text-notify" checked={notify} disabled={locked} onCheckedChange={setNotify} />{t("保存后通知")}
           </label>
         }>
         <Button id="text-save" size="sm" disabled={locked || tooLarge || !text} onClick={() => void run(save)}>
-          <Save />另存为
+          <Save />{t("另存为")}
         </Button>
       </ActionBar>
     </section>

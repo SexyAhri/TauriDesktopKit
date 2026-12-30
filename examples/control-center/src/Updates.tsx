@@ -1,3 +1,4 @@
+import { feedback as localize, useMessages } from "./language"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Download, RefreshCw } from "lucide-react"
@@ -40,6 +41,7 @@ function formatBytes(bytes: number) {
 }
 
 export function Updates({ prefs, active, onInstalling, openPreferences, unsavedText, openText }: UpdateProps) {
+  const { t } = useMessages()
   const [state, setState] = useState<Status | null>(null)
   const [pending, setPending] = useState<keyof typeof actions>()
   const [cancelling, setCancelling] = useState(false)
@@ -126,9 +128,9 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
   if (!state && !readError) return null
   if (readError) {
     return (
-      <section id="updates" aria-label="应用更新" className="problem">
-        <span role="alert" id="update-status">{readError}</span>
-        <Button variant="outline" size="sm" id="update-refresh" onClick={read}>重新读取</Button>
+      <section id="updates" aria-label={t("应用更新")} className="problem">
+        <span role="alert" id="update-status">{localize(t, readError)}</span>
+        <Button variant="outline" size="sm" id="update-refresh" onClick={read}>{t("重新读取")}</Button>
       </section>
     )
   }
@@ -144,83 +146,83 @@ export function Updates({ prefs, active, onInstalling, openPreferences, unsavedT
   const canCheck = ["idle", "current", "failed", "cancelled"].includes(phase)
   const error = phase === "cancelled" || (mismatch && !reloadRequired) ? "" :
     phase === "failed" && state.error ? describe(state.error) : actionError
-  const waiting = unsavedText ? "文本尚未另存，请先保存或清空。"
-    : prefs.phase === "saving" ? "设置正在保存，请稍候。"
-    : prefs.phase === "loading" ? "正在读取设置…"
-    : prefs.phase === "unreadable" ? "请先返回常规页重新读取设置。"
-    : "请先保存设置，更新包将保留。"
+  const waiting = unsavedText ? t("文本尚未另存，请先保存。")
+    : prefs.phase === "saving" ? t("设置正在保存，请稍候。")
+    : prefs.phase === "loading" ? t("正在读取设置…")
+    : prefs.phase === "unreadable" ? t("请先返回常规页重新读取设置。")
+    : t("请先保存设置，更新包将保留。")
   const labels = {
-    idle: "应用更新",
-    checking: "正在检查更新…",
-    current: "已是最新版本",
-    available: version ? "发现新版本 " + version : "发现新版本",
-    downloading: "正在下载 " + totals,
-    ready: blocked ? waiting : confirming ? "安装将关闭应用并重新启动。" : (version || "更新包") + " 已通过签名验证",
-    installing: "正在安装更新…",
-    discarding: "正在放弃更新…",
-    cancelled: "已取消更新",
-    failed: "更新失败，请重新检查。",
+    idle: t("应用更新"),
+    checking: t("正在检查更新…"),
+    current: t("已是最新版本"),
+    available: version ? t("发现新版本 {version}", { version }) : t("发现新版本"),
+    downloading: t("正在下载 {totals}", { totals }),
+    ready: blocked ? waiting : confirming ? t("安装将关闭应用并重新启动。") : t("{version} 已通过签名验证", { version: version || t("更新包") }),
+    installing: t("正在安装更新…"),
+    discarding: t("正在放弃更新…"),
+    cancelled: t("已取消更新"),
+    failed: t("更新失败，请重新检查。"),
   }
 
   return (
-    <section id="updates" aria-label="应用更新">
+    <section id="updates" aria-label={t("应用更新")}>
       <div className="update-row">
         <div id="update-status" className={error ? "error" : ""} role="status">
-          {error || (cancelling ? "正在取消…" : labels[phase])}
+          {localize(t, error) || (cancelling ? t("正在取消…") : labels[phase])}
         </div>
         <div className="update-actions">
           {canCheck && (
             <Button variant="outline" size="sm" id="update-check" onClick={() => run("check_update")}>
-              <RefreshCw />{phase === "idle" ? "检查更新" : "重新检查"}
+              <RefreshCw />{phase === "idle" ? t("检查更新") : t("重新检查")}
             </Button>
           )}
           {phase === "available" && (
             <>
               <Button variant="ghost" size="sm" id="update-discard" onClick={() => run("discard_update")}>
-                暂不更新
+                {t("暂不更新")}
               </Button>
               <Button size="sm" id="update-download" onClick={() => run("download_update")}>
-                <Download />下载更新
+                <Download />{t("下载更新")}
               </Button>
             </>
           )}
           {running && (
             <Button variant="outline" size="sm" id="update-cancel" onClick={cancel} disabled={cancelling}>
-              取消
+              {t("取消")}
             </Button>
           )}
           {ready && !confirming && (
             <>
               <Button variant="ghost" size="sm" id="update-discard" onClick={() => run("discard_update")}>
-                放弃更新
+                {t("放弃更新")}
               </Button>
               {unsavedText ? (
-                <Button variant="outline" size="sm" id="update-text" onClick={openText}>返回文本</Button>
+                <Button variant="outline" size="sm" id="update-text" onClick={openText}>{t("返回文本")}</Button>
               ) : blocked && (
                 <Button variant="outline" size="sm" id="update-preferences" onClick={returnToSettings}>
-                  {reloadRequired && !prefs.dirty && prefs.phase === "ready" ? "重新读取设置" : "返回常规"}
+                  {reloadRequired && !prefs.dirty && prefs.phase === "ready" ? t("重新读取设置") : t("返回常规")}
                 </Button>
               )}
               <Button size="sm" id="update-install" disabled={blocked} onClick={() => {
                 setActionError("")
                 setConfirming(true)
               }}>
-                安装更新
+                {t("安装更新")}
               </Button>
             </>
           )}
           {ready && confirming && (
             <>
               <Button variant="outline" size="sm" id="update-dismiss" autoFocus
-                onClick={() => setConfirming(false)}>暂不安装</Button>
+                onClick={() => setConfirming(false)}>{t("暂不安装")}</Button>
               <Button size="sm" id="update-confirm" aria-describedby="update-status"
-                disabled={blocked} onClick={() => run("install_update")}>确认安装并重启</Button>
+                disabled={blocked} onClick={() => run("install_update")}>{t("确认安装并重启")}</Button>
             </>
           )}
         </div>
       </div>
       {phase === "downloading" && (
-        <Progress id="update-progress" aria-label="下载进度" value={progress} />
+        <Progress id="update-progress" aria-label={t("下载进度")} value={progress} />
       )}
       {(phase === "available" || ready) && state.notes && (
         <div id="update-notes">{state.notes}</div>

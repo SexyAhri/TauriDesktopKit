@@ -33,9 +33,12 @@
         "identifier": "log-actions",
         "windows": ["logs"],
         "permissions": [
-          "log-window", "core:window:allow-is-always-on-top",
-          "core:event:allow-listen", "core:event:allow-unlisten"
+          "log-window", "core:window:allow-is-always-on-top"
         ]
+      }, {
+        "identifier": "appearance-readers",
+        "windows": ["logs", "clock"],
+        "permissions": ["appearance", "core:event:allow-listen", "core:event:allow-unlisten"]
       }]
     }
   },

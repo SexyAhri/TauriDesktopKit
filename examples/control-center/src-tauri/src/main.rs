@@ -2,12 +2,14 @@
 
 mod downloads;
 mod overlay;
+mod settings;
 mod sound;
 mod text;
 mod updates;
 mod windows;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use settings::{Preferences, Settings, Theme};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -18,43 +20,27 @@ use tauri_desktop_kit::{
     autostart,
     diagnostics::{Entry, EventLog, Level},
     errors::CommandError,
-    instance,
-    preferences::PreferencesFile,
-    tray, window,
+    instance, tray, window,
 };
 
 const TRAY: &str = "control-center";
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Theme {
-    Light,
-    Dark,
-    #[default]
-    System,
+struct TrayMenu {
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-struct Preferences {
-    theme: Theme,
-    close_to_tray: bool,
-    compact: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            theme: Theme::System,
-            close_to_tray: true,
-            compact: false,
-        }
-    }
-}
-
-struct Settings {
-    file: PreferencesFile,
-    close_to_tray: AtomicBool,
+#[tauri::command]
+fn set_tray_language(menu: State<'_, TrayMenu>, english: bool) -> Result<(), CommandError> {
+    let labels = if english {
+        ("Preferences", "Quit")
+    } else {
+        ("偏好设置", "退出")
+    };
+    menu.show
+        .set_text(labels.0)
+        .and_then(|_| menu.quit.set_text(labels.1))
+        .map_err(|_| CommandError::new("tray.language", "托盘语言未能更新。"))
 }
 
 struct Events {
@@ -150,47 +136,6 @@ fn set_startup(
 }
 
 #[tauri::command]
-fn load_preferences(
-    exits: State<'_, window::ExitRequests>,
-    requests: tauri::ipc::Channel<()>,
-    settings: State<'_, Settings>,
-    events: State<'_, Events>,
-) -> Result<Preferences, CommandError> {
-    exits.bind(requests);
-    let prefs: Preferences = settings.file.load().map_err(|_| {
-        events.report(CommandError::new(
-            "preferences.read",
-            "请检查 preferences.json 的格式与读取权限，原文件已保留。",
-        ))
-    })?;
-    settings
-        .close_to_tray
-        .store(prefs.close_to_tray, Ordering::Relaxed);
-    Ok(prefs)
-}
-
-#[tauri::command]
-fn save_preferences(
-    app: AppHandle,
-    settings: State<'_, Settings>,
-    events: State<'_, Events>,
-    preferences: Preferences,
-) -> Result<(), CommandError> {
-    settings.file.save(&preferences).map_err(|_| {
-        events.report(CommandError::new(
-            "preferences.write",
-            "设置未保存，请检查磁盘空间和配置目录的写入权限。",
-        ))
-    })?;
-    settings
-        .close_to_tray
-        .store(preferences.close_to_tray, Ordering::Relaxed);
-    events.record(Level::Info, "preferences.saved", "已保存偏好设置");
-    windows::sync_appearance(&app, &preferences);
-    Ok(())
-}
-
-#[tauri::command]
 fn hide_to_tray(window: WebviewWindow, events: State<'_, Events>) -> Result<(), CommandError> {
     if window.app_handle().tray_by_id(TRAY).is_none() {
         return Err(events.report(CommandError::new(
@@ -255,13 +200,11 @@ fn main() {
             app.manage(downloads::Downloads::default());
             app.manage(overlay::Clock::default());
             app.manage(sound::Sound::default());
-            app.manage(Settings {
-                file: PreferencesFile::for_app(app.handle())?,
-                close_to_tray: AtomicBool::new(false),
-            });
+            app.manage(Settings::new(app.handle())?);
             let show = MenuItem::with_id(app, "open", "偏好设置", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
+            app.manage(TrayMenu { show, quit });
             let icon = app.default_window_icon().ok_or("未找到应用图标")?.clone();
             tray::launcher(TRAY, "Desktop Kit", icon, &menu, open)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -328,10 +271,13 @@ fn main() {
             recent_events,
             startup_enabled,
             set_startup,
-            load_preferences,
+            settings::load_preferences,
+            settings::preview_preferences,
+            settings::restore_preferences,
+            set_tray_language,
             confirm_exit,
             reveal_editor,
-            save_preferences,
+            settings::save_preferences,
             hide_to_tray
         ])
         .build(tauri::generate_context!())

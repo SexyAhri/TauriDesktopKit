@@ -129,8 +129,8 @@ pub async fn install_update(
         .install(|| {
             let saved = settings
                 .file
-                .load::<Preferences>()
-                .is_ok_and(|saved| saved == preferences);
+                .load()
+                .is_ok_and(|saved| *saved.value() == preferences);
             if saved {
                 super::windows::flush(&app);
             }

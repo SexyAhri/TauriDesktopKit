@@ -1,3 +1,4 @@
+import { feedback as localize, useMessages } from "./language"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { MessageScroller } from "@shadcn/react/message-scroller"
 import { invoke } from "@tauri-apps/api/core"
@@ -29,16 +30,17 @@ interface RecentEvents {
 }
 
 const levelColor = { info: "text-primary", warn: "text-[var(--warn)]", error: "text-destructive" }
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+const dateOptions: Intl.DateTimeFormatOptions = {
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
   hourCycle: "h23",
-})
+}
 
 function LogEntry({ entry, id }: { entry: Entry; id: string }) {
+  const { t, locale, date: formatDate } = useMessages()
   const date = new Date(entry.timestampMs)
   const knownTime = !Number.isNaN(date.valueOf())
   return (
@@ -51,14 +53,14 @@ function LogEntry({ entry, id }: { entry: Entry; id: string }) {
       <time
         className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
         dateTime={knownTime ? date.toISOString() : undefined}
-        title={knownTime ? date.toLocaleString("zh-CN") : undefined}
+        title={knownTime ? date.toLocaleString(locale) : undefined}
       >
-        {knownTime ? dateFormat.format(date) : "时间未知"}
+        {knownTime ? formatDate(date, dateOptions) : t("时间未知")}
       </time>
       <strong className={`text-xs font-semibold ${levelColor[entry.level]}`}>
-        {filters[entry.level]}
+        {t(filters[entry.level])}
       </strong>
-      <span className="wrap-anywhere max-[560px]:col-span-full">{entry.message}</span>
+      <span className="wrap-anywhere max-[560px]:col-span-full">{t(entry.message)}</span>
       <code className="col-start-3 text-[11px] wrap-anywhere text-muted-foreground max-[560px]:col-span-full">
         {entry.code}
       </code>
@@ -67,6 +69,7 @@ function LogEntry({ entry, id }: { entry: Entry; id: string }) {
 }
 
 export function Logs({ canOpenWindow = false }: { canOpenWindow?: boolean }) {
+  const { t } = useMessages()
   const [filter, setFilter] = useState<Filter>("all")
   const [result, setResult] = useState<RecentEvents | { error: string } | null>(null)
   const [opening, setOpening] = useState(false)
@@ -105,10 +108,10 @@ export function Logs({ canOpenWindow = false }: { canOpenWindow?: boolean }) {
   // recent_events 已按写入顺序从新到旧返回，同一毫秒内也可能有多条记录。
   const entries = data?.entries ?? []
   const visible = entries.filter((entry) => filter === "all" || entry.level === filter)
-  const refreshLabel = error ? "重试" : "刷新"
-  const count = entries.length === 100 && filter !== "all"
-    ? `最近 100 条中 ${visible.length} 条`
-    : `${entries.length === 100 ? "最近 " : ""}${visible.length} 条`
+  const refreshLabel = t(error ? "重试" : "刷新")
+  const count = t(entries.length === 100
+    ? filter === "all" ? "最近 {count} 条" : "最近 100 条中 {count} 条"
+    : "{count} 条", { count: visible.length })
 
   return (
     <MessageScroller.Provider defaultScrollPosition="start">
@@ -119,37 +122,37 @@ export function Logs({ canOpenWindow = false }: { canOpenWindow?: boolean }) {
             onValueChange={(value: string) => setFilter(value as Filter)}
             disabled={!data}
           >
-            <SelectTrigger id="log-filter" aria-label="筛选记录级别">
+            <SelectTrigger id="log-filter" aria-label={t("筛选记录级别")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(filters).map(([level, label]) => (
-                <SelectItem key={level} value={level}>{label}</SelectItem>
+                <SelectItem key={level} value={level}>{t(label)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
           <span id="log-total" role="status" className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums">
-            {pending ? "正在读取…" : data ? count : ""}
+            {pending ? t("正在读取…") : data ? count : ""}
           </span>
           <MessageScroller.Button
             direction="start"
             behavior="auto"
             render={<Button variant="ghost" size="sm" />}
-            aria-label="回到最新记录"
-            title="回到最新记录"
+            aria-label={t("回到最新记录")}
+            title={t("回到最新记录")}
             className="data-[active=false]:hidden"
           >
             <ArrowUpToLine aria-hidden />
-            <span className="latest-label">回到最新</span>
+            <span className="latest-label">{t("回到最新")}</span>
           </MessageScroller.Button>
           {canOpenWindow && (
             <Button
               id="open-log-window" type="button" variant="ghost" size="sm"
-              aria-label="在独立窗口打开运行记录" title="在独立窗口打开运行记录"
+              aria-label={t("在独立窗口打开运行记录")} title={t("在独立窗口打开运行记录")}
               aria-busy={opening} disabled={opening} onClick={openWindow}
             >
               <ExternalLink aria-hidden />
-              <span>独立窗口</span>
+              <span>{t("独立窗口")}</span>
             </Button>
           )}
           <Button id="refresh" type="button" variant="ghost" size="sm" disabled={pending}
@@ -160,17 +163,17 @@ export function Logs({ canOpenWindow = false }: { canOpenWindow?: boolean }) {
         </div>
         {openError && (
           <div id="open-log-error" role="alert" className="px-(--side) pt-3 text-xs text-destructive wrap-anywhere">
-            {openError}
+            {localize(t, openError)}
           </div>
         )}
         <div id="log-warning" role="status" hidden={!data?.writeFailed} className="px-(--side) pt-3 text-xs text-[var(--warn)]">
           <TriangleAlert aria-hidden className="mr-1 inline size-3.5" />
-          最近一次记录未能写入，请检查磁盘空间和日志目录的写入权限。
+          {t("最近一次记录未能写入，请检查磁盘空间和日志目录的写入权限。")}
         </div>
         <MessageScroller.Viewport
           id="events"
           ref={viewport}
-          aria-label="最近的运行记录"
+          aria-label={t("最近的运行记录")}
           preserveScrollOnPrepend={false}
           hidden={!visible.length}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-(--side) select-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -188,7 +191,7 @@ export function Logs({ canOpenWindow = false }: { canOpenWindow?: boolean }) {
           hidden={pending || visible.length > 0}
           className={`overflow-auto px-(--side) py-8 text-center wrap-anywhere select-text ${error ? "text-destructive" : "text-muted-foreground"}`}
         >
-          {error ?? (filter === "all" ? "暂无运行记录" : `暂无${filters[filter]}记录`)}
+          {localize(t, error) || (filter === "all" ? t("暂无运行记录") : t("暂无{level}记录", { level: t(filters[filter]) }))}
         </div>
       </MessageScroller.Root>
     </MessageScroller.Provider>

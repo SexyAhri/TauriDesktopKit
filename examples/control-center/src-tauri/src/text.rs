@@ -196,11 +196,16 @@ pub async fn save_text(
     window: WebviewWindow,
     text: String,
     notify: bool,
+    english: Option<bool>,
 ) -> Result<Option<Saved>, CommandError> {
     validate_text(&text)?;
+    let (suggested, message) = if english.unwrap_or_default() {
+        ("Note.txt", "Text file saved.")
+    } else {
+        ("随手记.txt", "文本文件已保存。")
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) =
-            files::save_file(&window, "随手记.txt", EXTENSIONS).map_err(dialog_error)?
+        let Some(path) = files::save_file(&window, suggested, EXTENSIONS).map_err(dialog_error)?
         else {
             return Ok(None);
         };
@@ -210,13 +215,9 @@ pub async fn save_text(
         })?;
         let warning = if notify {
             let app = window.app_handle();
-            notification::send(
-                &app.config().identifier,
-                &app.package_info().name,
-                "文本文件已保存。",
-            )
-            .err()
-            .map(notify_failure)
+            notification::send(&app.config().identifier, &app.package_info().name, message)
+                .err()
+                .map(notify_failure)
         } else {
             None
         };

@@ -7,6 +7,7 @@ identifier = "control-center"
 commands.allow = [
     "application_info", "startup_enabled", "set_startup", "load_preferences",
     "confirm_exit", "reveal_editor",
+    "preview_preferences", "restore_preferences", "set_tray_language",
     "save_preferences", "hide_to_tray", "open_log_window", "update_status",
     "check_update", "download_update", "cancel_update", "discard_update", "install_update",
 ]
@@ -38,4 +39,8 @@ commands.allow = [
 
 [[permission]]
 identifier = "log-window"
-commands.allow = ["window_appearance", "set_log_pin"]
+commands.allow = ["set_log_pin"]
+
+[[permission]]
+identifier = "appearance"
+commands.allow = ["window_appearance"]

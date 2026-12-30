@@ -1,3 +1,5 @@
+import { feedback as localize, Messages, useMessages } from "./language"
+import { useWindowAppearance } from "./useWindowAppearance"
 import { useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -41,11 +43,8 @@ const defaults: Options = {
   enabled: false, display: null, anchor: "top", layer: "topmost", passThrough: true, avoidFullscreen: true,
 }
 
-const timeFormat = new Intl.DateTimeFormat("zh-CN", { hourCycle: "h23", hour: "2-digit", minute: "2-digit" })
-const dayFormat = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric" })
-const weekdayFormat = new Intl.DateTimeFormat("zh-CN", { weekday: "short" })
-
 function ClockFace({ seconds = false }: { seconds?: boolean }) {
+  const { date } = useMessages()
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     let timer: number
@@ -64,22 +63,25 @@ function ClockFace({ seconds = false }: { seconds?: boolean }) {
       <span className="overlay-landscape"><Vista /></span>
       <time dateTime={now.toISOString()}>
         <span className="overlay-time">
-          {timeFormat.format(now)}
+          {date(now, { hourCycle: "h23", hour: "2-digit", minute: "2-digit" })}
           {seconds && <small>:{String(now.getSeconds()).padStart(2, "0")}</small>}
         </span>
-        <span className="overlay-day">{dayFormat.format(now)}<span>{weekdayFormat.format(now)}</span></span>
+        <span className="overlay-day">{date(now, { month: "short", day: "numeric" })}<span>{date(now, { weekday: "short" })}</span></span>
       </time>
     </span>
   )
 }
 
 export function ClockWindow() {
+  const { messages } = useWindowAppearance("clock")
   const [seconds, setSeconds] = useState(false)
   return (
-    <button type="button" id="clock-face" aria-pressed={seconds} title="单击切换秒数"
-      onClick={() => setSeconds(previous => !previous)}>
-      <ClockFace seconds={seconds} />
-    </button>
+    <Messages.Provider value={messages}>
+      <button type="button" id="clock-face" aria-pressed={seconds} title={messages.t("单击切换秒数")}
+        onClick={() => setSeconds(previous => !previous)}>
+        <ClockFace seconds={seconds} />
+      </button>
+    </Messages.Provider>
   )
 }
 
@@ -133,6 +135,7 @@ function displayLabel(display: Display) {
 }
 
 export function Overlay({ active, installing }: Props) {
+  const { t } = useMessages()
   const { status, change, busy, readError, error } = useOverlay(active && !installing)
   const options = status?.options ?? defaults
   const displays = status?.displays ?? []
@@ -142,17 +145,17 @@ export function Overlay({ active, installing }: Props) {
   const locked = !status || !!readError || busy || installing
   const placementLocked = locked || !displays.length
   const unchanged = (Object.keys(defaults) as (keyof Options)[]).every(key => defaults[key] === options[key])
-  const message = !status ? "正在读取…" : status.avoiding ? "全屏避让中" :
-    options.enabled && !status.visible ? "时钟已隐藏" : "仅本次运行有效"
+  const message = !status ? t("正在读取…") : status.avoiding ? t("全屏避让中") :
+    options.enabled && !status.visible ? t("时钟已隐藏") : t("仅本次运行有效")
 
   return (
-    <section className="overlay-settings" aria-label="浮窗设置" inert={installing} aria-busy={busy}>
+    <section className="overlay-settings" aria-label={t("浮窗设置")} inert={installing} aria-busy={busy}>
       <div className="overlay-scroll">
         <div className="overlay-header">
           {active && <ClockFace />}
           <label htmlFor="overlay-enabled" className="overlay-toggle">
-            <span>显示<span>时钟</span></span>
-            <Switch id="overlay-enabled" aria-label="显示时钟"
+            <span>{t("显示")}<span>{t("时钟")}</span></span>
+            <Switch id="overlay-enabled" aria-label={t("显示时钟")}
               disabled={locked || (!options.enabled && !displays.length)} checked={options.enabled}
               onCheckedChange={enabled => change({ enabled })} />
           </label>
@@ -160,43 +163,43 @@ export function Overlay({ active, installing }: Props) {
         <div className="overlay-placement">
           <div className="overlay-fields">
             <div>
-              <label htmlFor="overlay-display">显示器</label>
+              <label htmlFor="overlay-display">{t("显示器")}</label>
               <Select disabled={placementLocked} value={options.display ?? "primary"}
                 onValueChange={value => change({ display: value === "primary" ? null : value })}>
                 <SelectTrigger id="overlay-display" size="sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="primary">跟随主屏{primary && " · " + displayLabel(primary)}</SelectItem>
+                  <SelectItem value="primary">{t("跟随主屏")}{primary && " · " + displayLabel(primary)}</SelectItem>
                   {options.display && !selected && (
                     <SelectItem value={options.display} disabled>
-                      {displays.length ? "原屏已断开 · 暂用主屏" : "原屏已断开"}
+                      {displays.length ? t("原屏已断开 · 暂用主屏") : t("原屏已断开")}
                     </SelectItem>
                   )}
                   {displays.map((item, index) => (
                     <SelectItem key={item.id} value={item.id}>
-                      显示器 {index + 1} · {displayLabel(item)}
+                      {t("显示器")} {index + 1} · {displayLabel(item)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <div id="overlay-layer-label">窗口层级</div>
+              <div id="overlay-layer-label">{t("窗口层级")}</div>
               <SegmentedControl name="overlay-layer" labelledBy="overlay-layer-label"
-                disabled={placementLocked} options={layers} value={options.layer} onValueChange={layer => change({ layer })} />
+                disabled={placementLocked} options={layers.map(item => ({ ...item, label: t(item.label) }))} value={options.layer} onValueChange={layer => change({ layer })} />
             </div>
           </div>
           <div>
             <div className="overlay-position-label">
-              <span id="overlay-position-label">吸附位置</span>
-              <span>{anchors.find(([value]) => value === options.anchor)?.[1]}</span>
+              <span id="overlay-position-label">{t("吸附位置")}</span>
+              <span>{t(anchors.find(([value]) => value === options.anchor)?.[1] ?? "")}</span>
             </div>
             <RadioGroup aria-labelledby="overlay-position-label" className="overlay-anchors" value={options.anchor}
               disabled={placementLocked} onValueChange={anchor => change({ anchor: anchor as Options["anchor"] })}>
               {anchors.map(([value, label, Icon]) => (
-                <label key={value} title={label}>
-                  <RadioGroupItem id={"overlay-anchor-" + value} value={value} aria-label={label} />
+                <label key={value} title={t(label)}>
+                  <RadioGroupItem id={"overlay-anchor-" + value} value={value} aria-label={t(label)} />
                   <Icon aria-hidden />
                 </label>
               ))}
@@ -207,24 +210,24 @@ export function Overlay({ active, installing }: Props) {
         <div className="setting-row">
           <label className="setting-label" htmlFor="overlay-pass">
             <MousePointer2 aria-hidden />
-            <span>鼠标穿透
-              {desktop ? <small>桌面层始终允许穿透</small> :
-                !options.passThrough && <small>单击时钟可切换秒数</small>}
+            <span>{t("鼠标穿透")}
+              {desktop ? <small>{t("桌面层始终允许穿透")}</small> :
+                !options.passThrough && <small>{t("单击时钟可切换秒数")}</small>}
             </span>
           </label>
-          <Switch id="overlay-pass" aria-label="鼠标穿透" disabled={placementLocked || desktop}
+          <Switch id="overlay-pass" aria-label={t("鼠标穿透")} disabled={placementLocked || desktop}
             checked={desktop || options.passThrough} onCheckedChange={passThrough => change({ passThrough })} />
         </div>
         <div className="setting-row">
-          <label className="setting-label" htmlFor="overlay-avoid"><Fullscreen aria-hidden />全屏时自动隐藏</label>
+          <label className="setting-label" htmlFor="overlay-avoid"><Fullscreen aria-hidden />{t("全屏时自动隐藏")}</label>
           <Switch id="overlay-avoid" disabled={placementLocked} checked={options.avoidFullscreen}
             onCheckedChange={avoidFullscreen => change({ avoidFullscreen })} />
         </div>
       </div>
-      <ActionBar statusId="overlay-status" status={error || message} error={!!error}>
+      <ActionBar statusId="overlay-status" status={localize(t, error) || message} error={!!error}>
         <Button id="overlay-reset" size="sm" variant="ghost" disabled={locked || unchanged}
-          title="关闭时钟并恢复默认设置" onClick={() => change(defaults)}>
-          <RotateCcw />恢复默认
+          title={t("关闭时钟并恢复默认设置")} onClick={() => change(defaults)}>
+          <RotateCcw />{t("恢复默认")}
         </Button>
       </ActionBar>
     </section>

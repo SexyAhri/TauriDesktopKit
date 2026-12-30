@@ -139,6 +139,7 @@ pub fn set_log_pin(window: WebviewWindow, enabled: bool) -> Result<(), CommandEr
 #[derive(Clone, Serialize)]
 pub struct Appearance {
     theme: Theme,
+    language: super::settings::Language,
     compact: bool,
 }
 
@@ -146,6 +147,7 @@ impl From<&Preferences> for Appearance {
     fn from(value: &Preferences) -> Self {
         Self {
             theme: value.theme,
+            language: value.language,
             compact: value.compact,
         }
     }
@@ -153,23 +155,25 @@ impl From<&Preferences> for Appearance {
 
 #[tauri::command]
 pub fn window_appearance(settings: State<'_, Settings>) -> Result<Appearance, CommandError> {
-    let saved: Preferences = settings
+    let saved = settings
         .file
         .load()
         .map_err(|_| CommandError::new("preferences.read", "请检查偏好文件后重试。"))?;
-    Ok(Appearance::from(&saved))
+    Ok(Appearance::from(saved.value()))
 }
 
 pub fn sync_appearance(app: &AppHandle, preferences: &Preferences) {
-    if app.get_webview_window(LOGS).is_some()
-        && app
-            .emit_to(LOGS, "appearance-changed", Appearance::from(preferences))
-            .is_err()
-    {
-        app.state::<Events>().record(
-            Level::Warn,
-            "window.appearance",
-            "运行记录窗口外观同步失败，请重新打开。",
-        );
+    for label in [LOGS, "clock"] {
+        if app.get_webview_window(label).is_some()
+            && app
+                .emit_to(label, "appearance-changed", Appearance::from(preferences))
+                .is_err()
+        {
+            app.state::<Events>().record(
+                Level::Warn,
+                "window.appearance",
+                "窗口外观同步失败，请重新打开。",
+            );
+        }
     }
 }
