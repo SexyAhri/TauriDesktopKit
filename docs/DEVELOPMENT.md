@@ -5,12 +5,13 @@
 | 路径 | 职责 |
 | --- | --- |
 | `src/`、`Cargo.toml`、`build.rs` | 共享 Rust 库，按 Cargo 特性组合，默认只启用窗口模块 |
-| `packages/` | `react-ui`、`react-window`、`react-shell` 和 `theme` 的前端源码 |
+| `packages/` | `i18n`、`react-ui`、`react-window`、`react-shell` 和 `theme` 的前端源码 |
 | `examples/control-center/` | 独立的 Tauri 2 应用，维护自身命令、权限、图标和退出语义 |
 | `scaffold/` | Node 命令、生成逻辑、图标、模板和黑盒测试 |
+| `qa/` | 旧版迁移、真实 WebView2、启动与资源测量、临时签名和文档检查 |
 | `docs/` | [规划](PLAN.md)、[创建](CREATE.md)、[窗口与界面](DESKTOP.md)、[服务](SERVICES.md)以及本指南 |
 
-脚手架、Rust 库、前端包和示例分别维护版本。更新某一项时只修改相应清单。默认项目和单独导出的 `vendor/versions.json` 记录当次包含的版本。应用使用的第三方依赖由应用自己的锁文件固定。
+2.0 起，脚手架、Rust 库、五个前端包和控制中心按同一版本交付。版本变更时同步检查 Cargo、npm、Tauri 清单、库之间的依赖约束及两份锁文件。默认项目和单独导出的 `vendor/versions.json` 记录当次包含的版本。新建应用有独立的 0.1.0 初始版本及锁文件。
 
 ## 从干净检出构建
 
@@ -18,16 +19,22 @@ Windows x64 使用 Git、Node.js 22.13+、npm、Rust stable MSVC、Visual Studio
 
 ~~~powershell
 npm.cmd test
+node qa/check-release.mjs
 npm.cmd ci --prefix examples/control-center
 npm.cmd run build --prefix examples/control-center
+node qa/check-chunks.mjs
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo doc --locked --all-features --no-deps -p tauri-desktop-kit
+node qa/check-guides.mjs
 cargo test --locked --no-default-features
 cargo test --locked --workspace --all-features
 cargo build --locked -p desktop-kit-demo
 ~~~
 
-Tauri 在编译控制中心时读取 `examples/control-center/dist`，应先构建前端。单独开发 Rust 库时可直接运行 `cargo test --locked --all-features`。运行 `npm.cmd run tauri --prefix examples/control-center -- dev` 启动开发窗口，Vite 监听 127.0.0.1 的 1422 端口。生成优化版 EXE 用以下命令。
+Tauri 在编译控制中心时读取 `examples/control-center/dist`，应先构建前端。`check-chunks.mjs` 检查各窗口的静态依赖和按需入口。`check-guides.mjs` 直接编译桌面和服务指南中的 Rust、TS、TSX 示例，解析 JSON，不执行示例。它使用临时目录和离线 Cargo，先完成全特性构建以备齐依赖。不同源码快照做对照测试时分别指定 `CARGO_TARGET_DIR`，避免同名同版本的构建缓存干扰结果。
+
+单独开发 Rust 库时可直接运行 `cargo test --locked --all-features`。运行 `npm.cmd run tauri --prefix examples/control-center -- dev` 启动开发窗口，Vite 监听 127.0.0.1 的 1422 端口。生成优化版 EXE 用以下命令。
 
 ~~~powershell
 npm.cmd run tauri --prefix examples/control-center -- build --no-bundle --ci -- --locked
@@ -48,9 +55,12 @@ $run = Join-Path $env:TEMP ("kit-check-" + [guid]::NewGuid())
 ./.github/scripts/check-consumers.ps1 -Distribution "$run/dist" -Destination "$run/apps"
 npm.cmd ci --prefix qa --no-audit --no-fund
 node qa/consumers.mjs "$run/screens"
+node qa/check-migration.mjs "$run/dist" "$run/migration" --desktop
 ~~~
 
-最后两步在有图形桌面的 Windows 机器上运行。`playwright-core` 只连接刚启动的测试进程的本机 WebView2 调试端口。脚本使用 `dev.kit.check.*` 标识和独立目录，覆盖系统关闭、键盘取消、再次启动唤起、重新读取和时钟状态。调试参数只传给测试子进程。真实安装或第三方生产更新服务不在这组检查内。
+最后两步在有图形桌面的 Windows 机器上运行。`playwright-core` 只连接刚启动的测试进程的本机 WebView2 调试端口。脚本使用 `dev.kit.check.*` 或 `dev.kit.qa.*` 标识和独立目录，覆盖系统关闭、键盘取消、再次启动唤起、重新读取和时钟状态。调试参数只传给测试子进程。真实安装或第三方生产更新服务不在这组检查内。
+
+迁移检查以 `scaffold/v1.1.0.json` 中的完整提交号导出原版脚手架，需要 Git 历史中有该对象。从检出的仓库根目录运行。在仅有源码 ZIP 的环境中，可以从包含这个提交的本地仓库调用 ZIP 里的脚本。CI 省略 `--desktop`，仍会构建原版、只更新底座、刷新模板和两次回滚后的应用。逐个核对业务文件、应用标识、预览和实际差异，确认维护命令保留两份锁文件，由 npm、Cargo 更新依赖。实机模式还检查旧版便签和深色主题、新版英文时钟、草稿拦截及回滚后读取新版保存的内容。
 
 ### 1.2 稳定性审查
 
@@ -73,7 +83,7 @@ node qa/installer.mjs
 
 ## 发布稳定版本
 
-1. 确认根目录的 `package.json` 版本及接入说明已更新。运行上面的测试，再用下面的命令本地试打包。目标应是尚未创建的目录。
+1. 确认 `node qa/check-release.mjs` 通过，接入说明与待发版本一致。运行上面的测试，再用下面的命令本地试打包。目标应是尚未创建的目录。参数 `-Tag` 仅用于检查版本，不创建标签或发布。
 
 ~~~powershell
 $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -88,7 +98,7 @@ git tag -a $tag -m "TauriDesktopKit $tag"
 git push origin "refs/tags/$tag"
 ~~~
 
-3. 标签推送触发只读检查。工作流核对版本，打包脚手架，从 tgz 导出底座、核验许可和 Cargo 清单、生成 ZIP，并构建控制中心的 EXE 与 NSIS。Windows 测试通过后，独立发布任务才取得仓库内容写权限，复核 `SHA256SUMS.txt` 并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
+3. 标签推送触发只读检查。工作流核对清单、锁文件、内部依赖和 tgz 文件列表，从实际压缩包导出底座，逐文件与源码核对后生成 ZIP。Windows 打包先验证同版本附件，再映射编译路径、检查应用标识、版本和 NSIS 配置。Windows 测试通过后，独立发布任务才取得仓库内容写权限，复核 `SHA256SUMS.txt` 并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
 4. 默认提供上述四个附件和校验文件。可选更新签名另附 `latest.json` 与 `-setup.exe.sig`。请在隔离设备核对全新安装、覆盖升级、启动、用户数据和卸载。已分发的标签应保持不动。
 
 ### 启用签名更新与回滚
@@ -98,6 +108,19 @@ git push origin "refs/tags/$tag"
 更新源是当前仓库 `releases/latest/download/latest.json`，安装包指向特定版本。自有产品应使用自己的发布源和密钥。若已发布版本出现回归，先停止提供问题包，基于最近验证通过的代码保留必要的数据兼容迁移，使用**高于已分发版本**的修订号重新构建和签名。验证从问题版本与上一稳定版本升级时均保留数据，再发布修复版。离线已缓存的问题包仍需用户主动放弃，撤下线上清单不会撤销本地有效签名。不要重写标签、覆盖同版本包、允许降级或跳过验签。
 
 ## 实机验收
+
+先在 `examples/control-center` 和 `qa` 安装已锁定的 npm 依赖。以下命令在 PowerShell 7 中执行，使用不同的空结果目录。安装包签名测试见上文。
+
+~~~powershell
+$qa = Join-Path $env:TEMP ("desktop-qa-" + [guid]::NewGuid())
+./qa/check-center.ps1 -Results "$qa/center"
+./qa/check-performance.ps1 -Results "$qa/performance" -Starts 5 -Cycles 24 -Minutes 35 -Rebuilds 14
+~~~
+
+- `check-center.ps1` 验证布局恢复、浅深色、窄窗、键盘操作、窗口授权、外观同步、暂停和恢复、过期销毁、首次下载及中断恢复。焦点模拟会改变 WebView2 的页面可见性，`visibility.mjs` 使用独立调试连接检查真实的 `document.hidden`、时钟不抢焦点和快速唤醒。
+- `check-performance.ps1` 复制优化版程序，在新目录中启动。`Starts` 指独立进程次数，首个使用新的应用与 WebView2 配置，未清空系统缓存。`Cycles` 快速开关记录窗和时钟，`Minutes` 每分钟采样、每五分钟重建，`Rebuilds` 每次等两窗过期销毁后再开。后两项默认为 0。短测约一分钟，以上长测需预留约 45 分钟及编译时间。只使用测试配置，不在此过程中采样声音、改音量、触碰剪贴板或切换登录启动。
+- `samples.jsonl` 保留已完成轮次，`performance.json` 在所有启动、草稿和退出检查通过后生成。首屏时间含进程启动、调试连接及等待可用控件后两帧。切页时间从点击到目标可用后的下一帧。JS 和 CSS 记录解压后的资源字节。不同窗口可能共用缓存，不应将各窗资源量直接相加。
+- 进程树使用 PID、创建时间和父子关系核对。工作集相加可能重复计算共享页，比较时优先使用私有内存。GPU 进程的私有内存不能等同于显存。空闲 CPU 表示两次快照中均存活的进程使用的单核百分比，期间退出的短时任务不计入。调试连接及其他程序负载会影响数据。脚本另行核对观测到的进程是否退出。
 
 交互式 Windows 环境可单独执行以下命令。它会读取实际音频端点并短时注册一个空闲组合键，测试结束时释放。
 
