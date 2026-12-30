@@ -1,6 +1,7 @@
 // The build script supplies a unique, isolated app folder beside this executable.
 import { createServer } from "node:http"
 import { once } from "node:events"
+import { existsSync } from "node:fs"
 import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
 import { launch, until } from "./windows.mjs"
@@ -9,7 +10,15 @@ const target = resolve(process.env.CARGO_TARGET_DIR || "target", "debug")
 const results = resolve(process.argv[2] || join(target, "qa"))
 const profile = process.argv[3]
 assert.match(profile, /^kit-qa-[a-z0-9-]+$/)
+const database = join(target, profile, "downloads.sqlite3")
+let waiting = false
 const readme = createServer((request, response) => {
+  if (request.url === "/example/slow/HEAD/README.md") {
+    waiting = true
+    response.writeHead(200, { "Content-Type": "text/plain" })
+    response.write("partial")
+    return
+  }
   if (request.url !== "/example/test/HEAD/README.md") response.writeHead(404).end()
   else response.writeHead(200, { "Content-Type": "text/plain" }).end("Local fixture")
 }).listen(0, "127.0.0.1")
@@ -188,11 +197,32 @@ try {
   await until("clock close", () => clock.isClosed())
   await logs.locator("#close").click()
   await until("logs close", () => logs.isClosed())
+  assert(!existsSync(database), "Visiting other pages should not initialize the download database")
   await downloads()
+  assert(existsSync(database))
+  await click("nav-downloads")
+  await main.locator("#download-repo:enabled").fill("example/slow")
+  await click("download-start")
+  await until("download streaming", () => waiting)
+  await main.locator("li[data-repo='example/slow'][data-state=running]").waitFor()
   qa.closeMain()
   await qa.exited()
   assert.deepEqual(qa.issues, [])
 } finally {
+  readme.closeAllConnections()
   readme.close()
   await qa.dispose()
+}
+
+const restarted = await launch(join(target, "desktop-kit-demo.exe"), "dev.kit.qa.center", results, profile)
+try {
+  await restarted.main.locator("#options:enabled").waitFor()
+  await restarted.main.locator("#nav-downloads").click()
+  await restarted.main.locator("li[data-repo='example/slow'][data-state=interrupted]").waitFor()
+  restarted.closeMain()
+  await restarted.exited()
+  assert.deepEqual(restarted.issues, [])
+  console.log("Lazy storage and interrupted download recovery passed")
+} finally {
+  await restarted.dispose()
 }

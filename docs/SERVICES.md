@@ -28,6 +28,29 @@ serde = { version = "1", features = ["derive"] }
 
 登录启动、全局快捷键、通知、剪贴板、原生文件选择器、媒体会话、音频端点与输出回环**依赖 Windows**。其他目标返回 `Unsupported`。普通文件读写和纯 Rust 频谱分析可独立使用。同步文件、数据库、媒体与设备调用可能阻塞，在异步命令中使用 `tauri::async_runtime::spawn_blocking`，避免持有互斥锁等待网络或用户操作。
 
+## 组合可信服务
+
+`plugins` 仅管理宿主编译进来的 Rust 服务，不扫描目录、不执行脚本，也不生成 Tauri 命令或权限。每个应用或子系统拥有自己的 `Registry<C>`。`C` 可以是启动参数、`AppHandle` 或 `Path`，只在激活期间借用。
+
+~~~rust
+use std::{fs::File, path::Path};
+use tauri_desktop_kit::plugins::{Lease, Plugin, Registry};
+
+fn open(path: &Path) -> Result<Registry<Path>, tauri_desktop_kit::plugins::Error> {
+    let mut services = Registry::new();
+    services.register(Plugin::new("source", |file: &Path| {
+        Ok(Lease::hold(File::open(file)?))
+    }).lazy())?;
+    services.validate()?;
+    services.activate("source", path)?;
+    Ok(services)
+}
+~~~
+
+通过 `.requires(&["source"])` 指定前置服务。`start` 按注册顺序依次激活非延迟服务及其依赖，`activate` 仅启动指定分支。两者均在调用前校验完整依赖图并跳过已运行项。`Error::Missing` 标明依赖双方，`Cycle` 包含闭合路径，`Start` 保留原错误来源。`running()` 返回实际激活顺序。`stop` 拒绝移除仍有使用者的服务。`shutdown` 和注册表析构逆序释放资源，显式关闭后可再次激活。
+
+启动回调先在本地取得资源，成功后返回 `Lease::hold(resource)` 或 `Lease::new(move || cleanup())`。失败时仅撤回当前调用新增的资源。清理回调不能 panic，也不应再次进入同一注册表。需要用户确认的保存和退出策略留给宿主。放入 Tauri 状态时避免把强引用的 `AppHandle` 捕获到自身清理回调。示例见控制中心 `downloads.rs`，下载任务依赖本地存储，首次使用时才建库，退出时先取消任务再释放数据库，网络等待不持有生命周期锁。
+
 ## 迁移与恢复配置
 
 `paths::Directory` 可选 `Config`、`Data`、`LocalData`、`Cache` 或 `Log`。`resolve(app)` 跟随宿主标识和 Tauri 的 `appDirectoriesOverride`，不会创建目录。`file(app, "prefs.json")` 只接受单个文件名，不接受路径、设备名或备用数据流。文件选择器返回的用户文档应使用 `files`，不要把任意输入当作配置目录。

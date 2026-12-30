@@ -230,7 +230,7 @@ fn main() {
             app.manage(window::ExitRequests::default());
             app.manage(windows::Windows::new(app.handle()));
             app.manage(text::Tools::default());
-            app.manage(downloads::Downloads::default());
+            app.manage(downloads::Downloads::new()?);
             app.manage(overlay::Clock::default());
             app.manage(sound::Sound::default());
             app.manage(Settings::new(app.handle())?);
@@ -322,6 +322,7 @@ fn main() {
         .run(|app, event| match event {
             tauri::RunEvent::ExitRequested { .. } => windows::flush(app),
             tauri::RunEvent::Exit => {
+                app.state::<downloads::Downloads>().shutdown();
                 app.state::<sound::Sound>().stop(None);
                 app.state::<text::Tools>().unregister();
             }

@@ -38,14 +38,14 @@ impl Drop for Lease {
     }
 }
 
-pub struct Plugin<C> {
+pub struct Plugin<C: ?Sized> {
     name: &'static str,
     dependencies: &'static [&'static str],
     lazy: bool,
     start: Box<Start<C>>,
 }
 
-impl<C> Plugin<C> {
+impl<C: ?Sized> Plugin<C> {
     pub fn new(
         name: &'static str,
         start: impl Fn(&C) -> Result<Lease, Failure> + Send + 'static,
@@ -149,14 +149,14 @@ impl Drop for Active {
 
 /// A deterministic, non-global service graph. The context is borrowed only
 /// during activation, so the registry need not retain an owning AppHandle.
-pub struct Registry<C> {
+pub struct Registry<C: ?Sized> {
     active: Active,
     plugins: BTreeMap<&'static str, Plugin<C>>,
     order: Vec<&'static str>,
     validated: bool,
 }
 
-impl<C> Default for Registry<C> {
+impl<C: ?Sized> Default for Registry<C> {
     fn default() -> Self {
         Self {
             active: Active::default(),
@@ -167,7 +167,7 @@ impl<C> Default for Registry<C> {
     }
 }
 
-impl<C> Registry<C> {
+impl<C: ?Sized> Registry<C> {
     pub fn new() -> Self {
         Self::default()
     }

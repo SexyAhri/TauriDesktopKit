@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::{
-    path::Path,
-    sync::Mutex,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -10,6 +10,7 @@ use tauri_desktop_kit::{
     downloads::{fetch, DownloadError},
     errors::CommandError,
     files,
+    plugins::{self, Lease, Plugin, Registry},
     sqlite::{
         rusqlite::{self, params, Transaction},
         Database,
@@ -38,8 +39,82 @@ const STORAGE: CommandError = CommandError::new(
 const BUSY: CommandError = CommandError::new("download.busy", "请等待当前下载结束或先取消。");
 type Response<T> = Result<T, CommandError>;
 
-#[derive(Default)]
-pub struct Downloads(Mutex<Option<Store>>);
+pub struct Downloads {
+    lifecycle: Mutex<Option<Registry<Path>>>,
+    store: Arc<Mutex<Option<Store>>>,
+}
+
+impl Downloads {
+    pub fn new() -> Result<Self, plugins::Error> {
+        let store = Arc::new(Mutex::new(None));
+        let mut lifecycle = Registry::new();
+        let db = store.clone();
+        lifecycle.register(
+            Plugin::new("readme.storage", move |path: &Path| {
+                let opened = Store::open(path)?;
+                *db.lock().unwrap_or_else(|e| e.into_inner()) = Some(opened);
+                let db = db.clone();
+                Ok(Lease::new(move || {
+                    db.lock().unwrap_or_else(|e| e.into_inner()).take();
+                }))
+            })
+            .lazy(),
+        )?;
+        let tasks = store.clone();
+        lifecycle.register(
+            Plugin::new("readme.downloads", move |_| {
+                let tasks = tasks.clone();
+                Ok(Lease::new(move || {
+                    let mut slot = tasks.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(task) = slot.as_mut().and_then(|store| store.active.take()) {
+                        task.cancel();
+                    }
+                }))
+            })
+            .requires(&["readme.storage"])
+            .lazy(),
+        )?;
+        lifecycle.validate()?;
+        Ok(Self {
+            lifecycle: Mutex::new(Some(lifecycle)),
+            store,
+        })
+    }
+
+    fn access<T>(
+        &self,
+        path: impl FnOnce() -> Response<PathBuf>,
+        action: impl FnOnce(&mut Store) -> Response<T>,
+    ) -> Response<T> {
+        let mut services = self.lifecycle.lock().map_err(|_| STORAGE)?;
+        let registry = services.as_mut().ok_or(STORAGE)?;
+        if !registry.is_active("readme.downloads") {
+            registry
+                .activate("readme.downloads", &path()?)
+                .map_err(|_| STORAGE)?;
+        }
+        let mut slot = self.store.lock().map_err(|_| STORAGE)?;
+        let store = slot.as_mut().ok_or(STORAGE)?;
+        let result = action(store);
+        // 下一次读取重新打开数据库，恢复未完成的记录。先释放锁再运行清理回调。
+        let reopen = matches!(&result, Err(err) if *err == STORAGE) && store.active.is_none();
+        drop(slot);
+        if reopen {
+            registry.shutdown();
+        }
+        result
+    }
+
+    pub fn shutdown(&self) {
+        // A late network completion must not reactivate a closing database.
+        let active = self
+            .lifecycle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        drop(active);
+    }
+}
 
 struct Store {
     db: Database,
@@ -269,19 +344,10 @@ async fn with_store<T: Send + 'static>(
     action: impl FnOnce(&mut Store) -> Response<T> + Send + 'static,
 ) -> Response<T> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<Downloads>();
-        let mut slot = state.0.lock().map_err(|_| STORAGE)?;
-        if slot.is_none() {
-            let path = Database::path_for_app(&app, "downloads.sqlite3").map_err(|_| STORAGE)?;
-            *slot = Some(Store::open(&path).map_err(|_| STORAGE)?);
-        }
-        let store = slot.as_mut().ok_or(STORAGE)?;
-        let result = action(store);
-        // 终态写入失败时，下一次读取重新打开并恢复未完成记录。
-        if matches!(&result, Err(err) if *err == STORAGE) && store.active.is_none() {
-            *slot = None;
-        }
-        result
+        app.state::<Downloads>().access(
+            || Database::path_for_app(&app, "downloads.sqlite3").map_err(|_| STORAGE),
+            action,
+        )
     })
     .await
     .map_err(|_| STORAGE)?
@@ -370,6 +436,36 @@ pub async fn remove_downloads(app: AppHandle) -> Response<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lazy_registry_retries_then_cancels_before_closing_and_blocks_late_writes() {
+        use tauri_desktop_kit::tasks::Phase;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("history.sqlite3");
+        let downloads = Downloads::new().unwrap();
+        assert!(!path.exists());
+        assert!(downloads
+            .access(|| Ok(root.path().into()), |_| Ok(()))
+            .is_err());
+        assert!(downloads.store.lock().unwrap().is_none());
+        let task = downloads
+            .access(|| Ok(path.clone()), |s| s.begin("test/readme"))
+            .unwrap();
+        assert!(path.exists());
+        assert_eq!(task.phase(), Phase::Pending);
+        downloads
+            .access(|| panic!("already active"), |_| Ok(()))
+            .unwrap();
+        downloads.shutdown();
+        downloads.shutdown();
+        assert_eq!(task.phase(), Phase::Cancelled);
+        assert!(downloads.store.lock().unwrap().is_none());
+        assert!(downloads
+            .access(|| panic!("already closed"), |_| Ok(()))
+            .is_err());
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.status().unwrap().entries[0].state, "interrupted");
+    }
 
     #[test]
     fn repository_names_cannot_supply_a_url_or_extra_path() {

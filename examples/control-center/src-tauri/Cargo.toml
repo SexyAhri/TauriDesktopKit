@@ -13,7 +13,7 @@ tauri = { version = "2.13", features = [] }
 tauri-desktop-kit = { path = "../../..", version = "0.1", features = [
     "settings", "events", "tray", "single-instance", "autostart", "diagnostics", "app-info", "updater", "window-state",
     "global-shortcut", "notifications", "clipboard", "files", "cache", "downloads", "overlay",
-    "media", "audio", "capture", "window-effects"
+    "media", "audio", "capture", "window-effects", "plugins"
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
