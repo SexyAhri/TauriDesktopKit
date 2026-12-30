@@ -78,7 +78,7 @@ pub fn builder<'a, R: Runtime>(
 pub async fn build<R: Runtime>(
     builder: WebviewWindowBuilder<'_, R, AppHandle<R>>,
 ) -> Result<WebviewWindow<R>, Error> {
-    let (ready, mut loaded) = mpsc::channel(1);
+    let (ready, loaded) = mpsc::channel(1);
     let window = builder
         .on_page_load(move |_, event| {
             if matches!(event.event(), tauri::webview::PageLoadEvent::Finished) {
@@ -87,15 +87,34 @@ pub async fn build<R: Runtime>(
         })
         .build()
         .map_err(|_| Error::Window)?;
-    if matches!(
-        tokio::time::timeout(Duration::from_secs(10), loaded.recv()).await,
-        Ok(Some(()))
-    ) {
-        Ok(window)
-    } else {
+    wait_for_page(loaded, || {
         let _ = window.destroy();
-        Err(Error::Window)
+    })
+    .await?;
+    Ok(window)
+}
+
+// The hidden window has no owner until the caller receives it. Also clean it
+// up when the caller cancels its future while WebView2 is still starting.
+async fn wait_for_page(
+    mut loaded: mpsc::Receiver<()>,
+    destroy: impl FnOnce(),
+) -> Result<(), Error> {
+    struct Pending<F: FnOnce()>(Option<F>);
+    impl<F: FnOnce()> Drop for Pending<F> {
+        fn drop(&mut self) {
+            if let Some(destroy) = self.0.take() {
+                destroy();
+            }
+        }
     }
+    let mut pending = Pending(Some(destroy));
+    tokio::time::timeout(Duration::from_secs(10), loaded.recv())
+        .await
+        .map_err(|_| Error::Window)?
+        .ok_or(Error::Window)?;
+    pending.0 = None;
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,6 +302,30 @@ async fn apply<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unfinished_pages_are_destroyed_on_failure_and_abort_only() {
+        use std::cell::Cell;
+        tauri::async_runtime::block_on(async {
+            let count = Cell::new(0);
+            let cleanup = || count.set(count.get() + 1);
+            let (ready, loaded) = mpsc::channel(1);
+            ready.try_send(()).unwrap();
+            wait_for_page(loaded, cleanup).await.unwrap();
+            assert_eq!(count.get(), 0);
+            let (ready, loaded) = mpsc::channel(1);
+            drop(ready);
+            assert_eq!(wait_for_page(loaded, cleanup).await, Err(Error::Window));
+            assert_eq!(count.get(), 1);
+            let (_ready, loaded) = mpsc::channel(1);
+            assert!(
+                tokio::time::timeout(Duration::ZERO, wait_for_page(loaded, cleanup))
+                    .await
+                    .is_err()
+            );
+            assert_eq!(count.get(), 2);
+        });
+    }
 
     #[test]
     fn desktop_forces_passthrough_without_changing_the_normal_preference() {
