@@ -32,6 +32,31 @@ pub enum TaskError<E> {
     Failed(E),
 }
 
+impl<E> TaskError<E> {
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::AlreadyStarted => "task.started",
+            Self::Cancelled => "task.cancelled",
+            Self::Failed(_) => "task.failed",
+        }
+    }
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for TaskError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for TaskError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// 所有克隆共享同一次执行。重试时创建新句柄，以免旧任务更新新任务的状态。
 #[derive(Clone, Debug)]
 pub struct Task {

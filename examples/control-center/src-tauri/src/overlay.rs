@@ -74,20 +74,13 @@ pub struct View {
 }
 
 fn public(reason: overlay::Error) -> CommandError {
-    match reason {
-        overlay::Error::Unsupported => {
-            CommandError::new("overlay.platform", "当前系统不支持浮窗。")
-        }
-        overlay::Error::Display => {
-            CommandError::new("overlay.display", "未找到可用显示器，请检查连接。")
-        }
-        overlay::Error::Desktop => {
-            CommandError::new("overlay.desktop", "桌面层不可用，请切换到普通或置顶。")
-        }
-        overlay::Error::Window => {
-            CommandError::new("overlay.window", "时钟窗口不可用，请重新打开。")
-        }
-    }
+    let message = match reason {
+        overlay::Error::Unsupported => "当前系统不支持浮窗。",
+        overlay::Error::Display => "未找到可用显示器，请检查连接。",
+        overlay::Error::Desktop => "桌面层不可用，请切换到普通或置顶。",
+        overlay::Error::Window => "时钟窗口不可用，请重新打开。",
+    };
+    CommandError::new(reason.code(), message)
 }
 
 fn screens() -> Vec<Screen> {

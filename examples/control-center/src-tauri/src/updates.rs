@@ -28,29 +28,17 @@ impl Updates {
 }
 
 fn public_error(error: Error) -> CommandError {
-    match error {
-        Error::Configuration => {
-            CommandError::new("update.config", "更新配置不可用，请联系应用维护者。")
-        }
-        Error::Transport => {
-            CommandError::new("update.transport", "更新包地址不受信任，已停止下载。")
-        }
-        Error::Check => CommandError::new("update.check", "无法获取更新信息，请检查网络后重试。"),
-        Error::Download => {
-            CommandError::new("update.download", "下载失败，请检查网络后重新检查更新。")
-        }
-        Error::Signature => CommandError::new(
-            "update.signature",
-            "更新包签名或版本校验失败，已丢弃该文件。",
-        ),
-        Error::InvalidState => CommandError::new("update.state", "更新状态已变化，请重新查看。"),
-        Error::Unsaved => {
-            CommandError::new("update.unsaved", "无法确认设置已保存，请先检查常规设置。")
-        }
-        Error::Install => {
-            CommandError::new("update.install", "无法安装更新，请检查磁盘空间和安装权限。")
-        }
-    }
+    let message = match error {
+        Error::Configuration => "更新配置不可用，请联系应用维护者。",
+        Error::Transport => "更新包地址不受信任，已停止下载。",
+        Error::Check => "无法获取更新信息，请检查网络后重试。",
+        Error::Download => "下载失败，请检查网络后重新检查更新。",
+        Error::Signature => "更新包签名或版本校验失败，已丢弃该文件。",
+        Error::InvalidState => "更新状态已变化，请重新查看。",
+        Error::Unsaved => "无法确认设置已保存，请先检查常规设置。",
+        Error::Install => "无法安装更新，请检查磁盘空间和安装权限。",
+    };
+    CommandError::new(error.code(), message)
 }
 
 #[derive(Serialize)]

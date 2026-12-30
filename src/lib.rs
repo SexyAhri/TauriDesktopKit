@@ -29,6 +29,7 @@ pub mod notification;
 pub mod overlay;
 #[cfg(feature = "preferences")]
 pub mod preferences;
+mod service_error;
 #[cfg(feature = "global-shortcut")]
 pub mod shortcut;
 #[cfg(feature = "spectrum")]
