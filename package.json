@@ -17,6 +17,7 @@
   },
   "files": [
     "scaffold/*.mjs",
+    "scaffold/v1.1.0.json",
     "scaffold/templates/*.tpl",
     "packages/*/package.json",
     "packages/*/src/**",

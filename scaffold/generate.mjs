@@ -2,14 +2,13 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { brand } from "./brand.mjs"
+import { catalogPath, check, firstRelease, inventory, isLegacy, json, slash, sourceOf } from "./catalog.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const read = file => readFileSync(join(root, file), "utf8").replaceAll("\r\n", "\n")
 const manifest = read("Cargo.toml")
-const packages = ["i18n", "react-shell", "react-ui", "react-window", "theme"]
-const json = obj => JSON.stringify(obj, null, 2) + "\n"
+export const packages = ["i18n", "react-shell", "react-ui", "react-window", "theme"]
 const quoted = JSON.stringify
-const slash = path => path.replaceAll("\\", "/")
 const featureTable = manifest.split("[features]")[1].split("[dependencies]")[0]
 export const available = [...featureTable.matchAll(/^([\w-]+)\s*=/gm)]
   .map(m => m[1]).filter(id => id !== "default")
@@ -21,11 +20,7 @@ export function slug(path) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
 }
 
-function check(condition, message) {
-  if (!condition) throw new Error(message)
-}
-
-function dependency(opts, dest) {
+export function dependency(opts, dest) {
   const { kit, git, rev, tag, "registry-version": release } = opts
   check([kit, git, release].filter(v => v !== undefined).length <= 1,
     "--kit、--git 和 --registry-version 只能选一种来源。")
@@ -52,11 +47,14 @@ function dependency(opts, dest) {
     const cargo = readFileSync(join(base, "Cargo.toml"), "utf8")
     check(/^name\s*=\s*"tauri-desktop-kit"\s*$/m.test(cargo), "--kit 未指向 TauriDesktopKit。")
     for (const pkg of packages) {
-      const data = JSON.parse(readFileSync(join(base, "packages", pkg, "package.json"), "utf8"))
+      const metadata = join(base, "packages", pkg, "package.json")
+      check(lstatSync(metadata, { throwIfNoEntry: false })?.isFile(),
+        "--kit 缺少 packages/" + pkg + "。请指定包含完整前端组件的底座，或使用 --git 固定到已发布的标签。")
+      const data = JSON.parse(readFileSync(metadata, "utf8"))
       check(data.name === "@tauri-desktop-kit/" + pkg, "--kit 中的前端包不匹配：" + pkg)
     }
     const path = slash(relative(join(dest, "src-tauri"), base))
-    return { spec: `path = ${quoted(path)}`, base, mode: "本地联调" }
+    return { spec: `path = ${quoted(path)}`, base, mode: "本地联调", cargo }
   }
   return { spec: 'path = "../vendor/tauri-desktop-kit"', mode: "vendor" }
 }
@@ -118,6 +116,12 @@ function collectVendor(files, includeRust) {
     vendor(files, "src", path + "/src", file => file.endsWith(".rs") || file === "src/updater/test-signature.json")
   }
   files.set("vendor/versions.json", json(versions))
+}
+
+export function vendorFiles(includeRust = true) {
+  const files = new Map()
+  collectVendor(files, includeRust)
+  return files
 }
 
 function frontend(files, name, port, dest, dep) {
@@ -234,6 +238,12 @@ export function exportVendor(directory) {
 
 export function generate(directory, options = {}) {
   const dest = destination(directory)
+  const { files, ...result } = renderProject(dest, options)
+  writeFiles(dest, files)
+  return result
+}
+
+export function renderProject(dest, options = {}) {
   const { name = slug(dest), title = basename(dest), identifier = "dev.local." + name,
     port = "1423", template = "desktop", window = "custom", features: extra = "" } = options
   check(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) && name.length <= 64 &&
@@ -257,10 +267,13 @@ export function generate(directory, options = {}) {
     features.add(id)
   }
   const flags = { tray, widget, custom: window === "custom",
-    legacy: options.tag === "v1.1.0" || options["registry-version"] === "0.1.0" ||
-      options.rev === "f388c610f74cce5f148752d8e1fd905c9ce76c17",
+    legacy: isLegacy(options),
     single: features.has("single-instance"), layout: features.has("window-state") }
   const dep = dependency(options, dest)
+  const supported = flags.legacy ? firstRelease.features : dep.cargo
+    ? [...dep.cargo.split("[features]")[1]?.split("[dependencies]")[0]?.matchAll(/^([\w-]+)\s*=/gm) ?? []].map(m => m[1])
+    : available
+  for (const feature of features) check(supported.includes(feature), "目标底座不支持模块 " + feature + "。")
 
   const files = new Map()
   if (!dep.base) collectVendor(files, dep.mode === "vendor")
@@ -333,9 +346,12 @@ ${widget ? "Windows 下可点时钟开关在主屏右上角显示或关闭穿透
 
 前端入口为 src/main.tsx，主题在 src/brand.css，图标在 public/mark.svg 和 src-tauri/icons/icon.ico。
 Rust 入口为 src-tauri/src/main.rs，权限与窗口设置在 src-tauri/permissions 和 src-tauri/tauri.conf.json。
-Rust 底座来源为 ${dep.mode}。${dep.base ? "本地联调依赖指定的底座仓库。" : "请把 vendor 目录纳入版本控制。"}
-当前直接启用的底座模块为 ${[...features].join("、")}。其它功能由应用注册命令并定义权限。
+初始 Rust 底座来源为 ${dep.mode}。随项目提供的 vendor 目录应纳入版本控制。
+在 desktop-kit.json 查看生成器版本和受控文件。运行 create-tauri-desktop-kit doctor 检查底座，
+用 diff 预览和 upgrade 升级，rollback 撤回上次变更。直接依赖以 src-tauri/Cargo.toml 为准。
+功能所需的命令和权限由应用声明。
 `)
-  writeFiles(dest, files)
-  return { dest, mode: dep.mode, template, features: [...features] }
+  files.set(catalogPath, json(inventory({ generator: version, template, window,
+    source: sourceOf(options, dest), features, files })))
+  return { files, dest, mode: dep.mode, template, features: [...features] }
 }
