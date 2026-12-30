@@ -1,10 +1,14 @@
 //! Small, independently selectable building blocks for Tauri desktop applications.
 #[cfg(feature = "app-info")]
 pub mod app_info;
+#[cfg(feature = "audio")]
+pub mod audio;
 #[cfg(feature = "autostart")]
 pub mod autostart;
 #[cfg(feature = "cache")]
 pub mod cache;
+#[cfg(feature = "capture")]
+pub mod capture;
 #[cfg(feature = "clipboard")]
 pub mod clipboard;
 #[cfg(feature = "diagnostics")]
@@ -17,6 +21,8 @@ pub mod errors;
 pub mod files;
 #[cfg(feature = "single-instance")]
 pub mod instance;
+#[cfg(feature = "media")]
+pub mod media;
 #[cfg(feature = "notifications")]
 pub mod notification;
 #[cfg(feature = "overlay")]
@@ -25,6 +31,8 @@ pub mod overlay;
 pub mod preferences;
 #[cfg(feature = "global-shortcut")]
 pub mod shortcut;
+#[cfg(feature = "spectrum")]
+pub mod spectrum;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 #[cfg(feature = "tasks")]
