@@ -86,3 +86,30 @@
   color: var(--destructive-foreground, light-dark(#fff, #3c1015));
 }
 .kit-dialog [data-variant="destructive"]:hover { filter: brightness(.94); }
+
+.kit-field { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+.kit-field > label { font-weight: 500; }
+.kit-field-hint, .kit-field-error { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.kit-field-error, .kit-notice[data-tone="error"] { color: var(--destructive); }
+.kit-field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--destructive); }
+.kit-notice { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; max-width: 100%; }
+.kit-notice > span { min-width: 0; overflow-wrap: anywhere; }
+.kit-notice[data-tone="success"] { color: var(--success, var(--primary)); }
+.kit-notice > svg, .kit-notice button svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+.kit-table { width: 100%; border-spacing: 0; border-collapse: separate; table-layout: fixed; text-align: left; }
+.kit-table th, .kit-table td { padding: 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.kit-table th {
+  position: sticky; top: 0; z-index: 1; background: var(--background); color: var(--muted-foreground);
+  font-size: 12px; font-weight: 500; white-space: nowrap; padding-block: 0; height: var(--control-height, 32px);
+}
+.kit-table th button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control-height, 32px); }
+.kit-table th button svg { width: 13px; height: 13px; }
+.kit-table th[aria-sort], .kit-table th button:hover { color: var(--primary); }
+.kit-table tr[tabindex] {
+  cursor: pointer; scroll-margin-top: calc(var(--control-height, 32px) + 2px);
+  transition: background-color var(--motion-duration, 150ms);
+}
+.kit-table tr[tabindex]:hover { background: var(--row-hover, var(--muted)); }
+.kit-table tr[aria-current="true"] { background: var(--accent); }
+.kit-table :is(tr, button):focus-visible { outline: var(--focus-ring, 2px solid var(--ring)); outline-offset: -2px; }

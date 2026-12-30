@@ -24,6 +24,12 @@
   --ring: var(--primary);
   --warn: light-dark(#854d0e, #facc6b);
   --destructive: light-dark(#b91c1c, #fca5a5);
+  --destructive-foreground: light-dark(#fff, #3c1015);
+  --success: light-dark(#176246, #93dfbe);
+  --focus-ring: 2px solid var(--ring);
+  --control-height: 32px;
+  --row-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --motion-duration: 150ms;
   --radius: 0.375rem;
   --gap: 16px;
   --side: 24px;
@@ -33,4 +39,25 @@
   --gap: 10px;
   --side: 16px;
   --row: 36px;
+  --control-height: 28px;
+}
+
+/* Leave animation-end events intact for components that clean up on exit. */
+@media (prefers-reduced-motion: reduce) {
+  :where(:root) { --motion-duration: 0ms; }
+  :where(:root, :root *), :where(:root, :root *)::before, :where(:root, :root *)::after {
+    transition-duration: 0s !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+:where([data-reduce-motion]) { --motion-duration: 0ms; }
+:where([data-reduce-motion], [data-reduce-motion] *),
+:where([data-reduce-motion], [data-reduce-motion] *)::before,
+:where([data-reduce-motion], [data-reduce-motion] *)::after {
+  transition-duration: 0s !important;
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
 }
