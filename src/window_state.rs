@@ -22,6 +22,44 @@ struct Record {
 
 type Records = BTreeMap<String, Record>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingDisplay {
+    /// Keep the host's first-launch behavior.
+    Initial,
+    /// Keep the saved logical size, centered on the primary work area.
+    Primary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Normal,
+    Minimized,
+    Maximized,
+    Fullscreen,
+}
+
+/// Query a live window independently of its persisted normal bounds.
+pub fn mode<R: Runtime>(win: &WebviewWindow<R>) -> tauri::Result<Mode> {
+    #[cfg(windows)]
+    let minimized = {
+        let hwnd = win.hwnd()?;
+        // SAFETY: query only the window provided by Tauri, including during WM_SIZE.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(hwnd.0) != 0 }
+    };
+    #[cfg(not(windows))]
+    let minimized = win.is_minimized()?;
+    Ok(if minimized {
+        Mode::Minimized
+    } else if win.is_fullscreen()? {
+        Mode::Fullscreen
+    } else if maximized(win)? {
+        Mode::Maximized
+    } else {
+        Mode::Normal
+    })
+}
+
 #[derive(Default)]
 struct Layouts {
     records: Records,
@@ -97,6 +135,17 @@ impl WindowState {
         margin: u32,
         fallback: impl FnOnce(&WebviewWindow<R>, u32) -> tauri::Result<()>,
     ) -> tauri::Result<window::ShowState> {
+        self.restore_with_policy(win, margin, MissingDisplay::Initial, fallback)
+    }
+
+    /// Select an explicit display-disconnection policy before showing a window.
+    pub fn restore_with_policy<R: Runtime>(
+        &self,
+        win: &WebviewWindow<R>,
+        margin: u32,
+        missing: MissingDisplay,
+        fallback: impl FnOnce(&WebviewWindow<R>, u32) -> tauri::Result<()>,
+    ) -> tauri::Result<window::ShowState> {
         let saved = self
             .layouts
             .lock()
@@ -106,7 +155,14 @@ impl WindowState {
             .cloned();
         let mut restored = false;
         if let Some(record) = &saved {
-            restored = restore_normal(win, &record.normal, margin)?;
+            let screens: Vec<_> = win.available_monitors()?.iter().map(screen).collect();
+            if let Some(index) = geometry::select_screen(&record.normal, &screens) {
+                restored = apply_normal(win, &record.normal, &screens[index], margin, false)?;
+            } else if missing == MissingDisplay::Primary {
+                if let Some(primary) = win.primary_monitor()? {
+                    restored = apply_normal(win, &record.normal, &screen(&primary), margin, true)?;
+                }
+            }
         }
         if !restored {
             fallback(win, margin)?;
@@ -138,6 +194,43 @@ impl WindowState {
         })
     }
 
+    /// Move a tracked ordinary window to a currently connected display. Does
+    /// not show hidden windows or disturb minimized and fullscreen sessions.
+    /// Returns false when no valid target or normal bounds are available.
+    pub fn move_to_monitor<R: Runtime>(
+        &self,
+        win: &WebviewWindow<R>,
+        monitor: &Monitor,
+        margin: u32,
+    ) -> tauri::Result<bool> {
+        let current = mode(win)?;
+        let target = screen(monitor);
+        if matches!(current, Mode::Minimized | Mode::Fullscreen)
+            || !win
+                .available_monitors()?
+                .iter()
+                .any(|m| screen(m) == target)
+        {
+            return Ok(false);
+        }
+        let saved = self
+            .layouts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .records
+            .get(win.label())
+            .cloned();
+        let Some(saved) = saved else { return Ok(false) };
+        if current == Mode::Maximized {
+            win.unmaximize()?;
+        }
+        let result = apply_normal(win, &saved.normal, &target, margin, true);
+        if current == Mode::Maximized {
+            win.maximize()?;
+        }
+        result
+    }
+
     /// 在关闭或退出时调用。串行写入完整快照，磁盘操作期间仍允许移动窗口。
     pub fn flush(&self) -> io::Result<()> {
         let _writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,21 +258,18 @@ fn screen(monitor: &Monitor) -> Screen {
     }
 }
 
-fn restore_normal<R: Runtime>(
+fn apply_normal<R: Runtime>(
     win: &WebviewWindow<R>,
     saved: &Placement,
+    target: &Screen,
     margin: u32,
+    center: bool,
 ) -> tauri::Result<bool> {
     let config = window::configured(win.app_handle(), win.label())?;
     let minimum = (
         config.min_width.unwrap_or(1.0).round() as u32,
         config.min_height.unwrap_or(1.0).round() as u32,
     );
-    let screens: Vec<_> = win.available_monitors()?.iter().map(screen).collect();
-    let Some(index) = geometry::select_screen(saved, &screens) else {
-        return Ok(false);
-    };
-    let target = &screens[index];
     // 先切换到目标屏，待系统更新 DPI 后测量该屏上的非客户区。
     if win.current_monitor()?.as_ref().map(screen).as_ref() != Some(target) {
         win.set_position(PhysicalPosition::new(target.origin.0, target.origin.1))?;
@@ -190,7 +280,12 @@ fn restore_normal<R: Runtime>(
         outer.width.saturating_sub(inner.width),
         outer.height.saturating_sub(inner.height),
     );
-    let Some(bounds) = geometry::restore(saved, target, frame, minimum, margin) else {
+    let calculate = if center {
+        geometry::relocate
+    } else {
+        geometry::restore
+    };
+    let Some(bounds) = calculate(saved, target, frame, minimum, margin) else {
         return Ok(false);
     };
     win.set_min_size(Some(window::logical_minimum(
@@ -204,15 +299,16 @@ fn restore_normal<R: Runtime>(
 }
 
 fn observe<R: Runtime>(win: &WebviewWindow<R>, layouts: &Mutex<Layouts>) -> tauri::Result<()> {
-    if win.is_minimized()? || win.is_fullscreen()? {
-        return Ok(());
-    }
-    if maximized(win)? {
-        layouts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .maximize(win.label());
-        return Ok(());
+    match mode(win)? {
+        Mode::Minimized | Mode::Fullscreen => return Ok(()),
+        Mode::Maximized => {
+            layouts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .maximize(win.label());
+            return Ok(());
+        }
+        Mode::Normal => {}
     }
     if let Some(monitor) = win.current_monitor()? {
         let position = win.outer_position()?;

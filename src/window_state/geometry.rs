@@ -134,6 +134,26 @@ pub(super) fn restore(
     })
 }
 
+/// A different display has no meaningful previous edge offset. Preserve the
+/// logical client size and center the entire frame in its current work area.
+pub(super) fn relocate(
+    saved: &Placement,
+    target: &Screen,
+    frame: (u32, u32),
+    minimum: (u32, u32),
+    margin: u32,
+) -> Option<Bounds> {
+    let mut bounds = restore(saved, target, frame, minimum, margin)?;
+    let center = |origin: i32, extent: u32, frame: u32, inner: u32| {
+        origin.saturating_add_unsigned(extent.saturating_sub(frame).saturating_sub(inner) / 2)
+    };
+    bounds.position = (
+        center(target.origin.0, target.extent.0, frame.0, bounds.inner.0),
+        center(target.origin.1, target.extent.1, frame.1, bounds.inner.1),
+    );
+    Some(bounds)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +177,28 @@ mod tests {
         assert_eq!(bounds.position, screen.origin);
         assert_eq!(bounds.inner, (1901, 1001));
         assert_eq!(bounds.minimum, (500, 375));
+    }
+
+    #[test]
+    fn disconnected_screen_retains_logical_size_and_centers_the_complete_frame() {
+        let saved = capture(&left(), (-1890, 40), (900, 600)).unwrap();
+        let target = Screen {
+            name: Some("laptop".into()),
+            origin: (32, -900),
+            extent: (1540, 900),
+            scale: 1.5,
+        };
+        let bounds = relocate(&saved, &target, (20, 48), (340, 320), 16).unwrap();
+        assert_eq!(bounds.inner, (1080, 720));
+        assert_eq!(bounds.position, (252, -834));
+        let small = Screen {
+            extent: (590, 540),
+            ..target
+        };
+        let bounds = relocate(&saved, &small, (20, 48), (340, 320), 16).unwrap();
+        assert_eq!(bounds.minimum, (510, 480));
+        assert_eq!(bounds.inner, (522, 480));
+        assert_eq!(bounds.position, (56, -894));
     }
 
     #[test]

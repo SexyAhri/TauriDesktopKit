@@ -8,7 +8,7 @@ use tauri_desktop_kit::{
     events::Topic,
     tray,
     window::{self, WindowLauncher},
-    window_state::WindowState,
+    window_state::{MissingDisplay, WindowState},
 };
 
 const LOGS: &str = "logs";
@@ -45,7 +45,9 @@ impl Windows {
             window::fit_configured(win, margin)
         }
         if let Some(layouts) = &self.layouts {
-            if let Ok(state) = layouts.restore_with(win, 16, initial) {
+            if let Ok(state) =
+                layouts.restore_with_policy(win, 16, MissingDisplay::Primary, initial)
+            {
                 return Ok(state);
             }
             win.state::<Events>().record(
