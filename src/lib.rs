@@ -19,6 +19,8 @@ pub mod files;
 pub mod instance;
 #[cfg(feature = "notifications")]
 pub mod notification;
+#[cfg(feature = "overlay")]
+pub mod overlay;
 #[cfg(feature = "preferences")]
 pub mod preferences;
 #[cfg(feature = "global-shortcut")]
