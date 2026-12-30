@@ -7,6 +7,10 @@ description = "Composable desktop services for independent Tauri 2 applications"
 
 [features]
 default = []
+sqlite = ["dep:rusqlite"]
+cache = ["sqlite"]
+tasks = ["dep:tokio", "tokio/rt-multi-thread", "tokio/time"]
+downloads = ["tasks", "dep:reqwest", "reqwest/native-tls", "reqwest/system-proxy"]
 tray = ["tauri/tray-icon"]
 single-instance = ["dep:tauri-plugin-single-instance"]
 preferences = ["dep:serde", "dep:serde_json", "dep:tempfile"]
@@ -34,6 +38,7 @@ diagnostics = ["errors", "dep:serde_json"]
 updater = ["dep:tauri-plugin-updater", "dep:reqwest", "dep:tokio", "dep:serde", "dep:serde_json"]
 
 [dependencies]
+rusqlite = { version = "0.40.2", default-features = false, features = ["bundled", "fallible_uint"], optional = true }
 tauri = { version = "2.13", default-features = false }
 tauri-plugin-single-instance = { version = "2.5", optional = true }
 tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["native-tls", "system-proxy"], optional = true }

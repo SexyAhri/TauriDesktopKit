@@ -3,10 +3,14 @@
 pub mod app_info;
 #[cfg(feature = "autostart")]
 pub mod autostart;
+#[cfg(feature = "cache")]
+pub mod cache;
 #[cfg(feature = "clipboard")]
 pub mod clipboard;
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
+#[cfg(feature = "downloads")]
+pub mod downloads;
 #[cfg(feature = "errors")]
 pub mod errors;
 #[cfg(feature = "files")]
@@ -19,6 +23,10 @@ pub mod notification;
 pub mod preferences;
 #[cfg(feature = "global-shortcut")]
 pub mod shortcut;
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
+#[cfg(feature = "tasks")]
+pub mod tasks;
 #[cfg(feature = "tray")]
 pub mod tray;
 #[cfg(feature = "updater")]
