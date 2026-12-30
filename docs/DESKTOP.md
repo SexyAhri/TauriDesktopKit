@@ -54,6 +54,20 @@ match WindowState::for_app(app.handle()) {
 2. 每个新窗口在显示前调用一次 `restore_and_track`。恢复时按工作区、缩放、外框偏移和客户区尺寸重新定位。`ShowState::show` 先显示普通窗口，再按需最大化，保留 Windows 的还原位置。最小化、隐藏、焦点和置顶状态不会在启动时恢复。
 3. 移动、调整尺寸或改变缩放只更新内存。在 `WindowEvent::CloseRequested`、`RunEvent::ExitRequested` 中调用 `layouts.flush()`，交给安装器前也要保存。无变化时跳过写入，失败后可以重试。进程异常终止可能丢失最近的移动。
 
+### 切换显示器与系统背景
+
+`restore_and_track` 和 `restore_with` 保留原来的首次布局规则。要在原显示器断开后保留逻辑尺寸，使用 `layouts.restore_with_policy(&main, 16, MissingDisplay::Primary, window::fit_configured)?`，导入 `window_state::MissingDisplay`。控件按目标屏缩放，外框限制在工作区内。最大化和最小化期间分别保留还原尺寸及上次最大化意图。`window_state::mode` 可查询普通、最大化、最小化和全屏状态。
+
+给用户列出 `available_monitors`，实际移动前重新获取列表，根据原显示器标识及几何信息匹配目标。调用 `layouts.move_to_monitor(&main, &monitor, 16)?`，返回 `false` 表示目标已失效、窗口没有布局或当前模式不允许移动。控制中心只在多屏时显示选择器。
+
+启用 `window-effects` 时，在 Windows 上只为需要原生背景的窗口配置 `transparent: true`。宿主先渲染不透明背景，在窗口 UI 线程调用 `window_effects::apply(&main, Material::Mica, dark)?`。取得 `Applied` 后仅在 `material` 为 `Mica` 或 `Acrylic` 时露出合成层。`Solid` 表示保留实色，`fallback` 可区分不支持、高对比度、透明效果关闭和查询失败。Windows 使用 DWM 系统背景属性并回读结果，其他平台保留实色。切换主题、系统偏好或重新聚焦后按需重新应用。不要同时让两个组件管理同一个窗口的 DWM 背景或边框。
+
+### 定向事件
+
+启用 `events` 后，通过 `events::Topic::<Appearance>::new("appearance-changed")?` 建立主题。`topic.send(app, "logs", &appearance)?` 仅面向该标签的 WebView 窗口，缺少窗口会返回错误。发送成功只代表事件已分发。需要回执或权限校验时由宿主使用命令或 Channel。Rust 侧保留 `topic.listen(&main, handler)` 返回的订阅句柄，丢弃或调用 `detach` 即移除。
+
+前端从 `@tauri-desktop-kit/react-window` 引入 `listenToWindow`，在 effect 中创建订阅、处理 `subscription.ready` 的错误并返回 `subscription.dispose`。先建立监听，再读取首次快照，丢弃晚于新事件的旧快照。仅为需要的标签授权监听及取消监听。参考控制中心的 `useWindowAppearance.ts`。
+
 ## 工具窗与托盘
 
 ### 按标签打开工具窗
