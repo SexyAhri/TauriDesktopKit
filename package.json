@@ -1,0 +1,31 @@
+{
+  "name": "create-tauri-desktop-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Create independent Tauri 2 apps with React, shadcn/ui and TauriDesktopKit",
+  "bin": {
+    "create-tauri-desktop-kit": "scaffold/cli.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test scaffold/test/*.test.mjs",
+    "create": "node scaffold/cli.mjs"
+  },
+  "files": [
+    "scaffold/*.mjs",
+    "scaffold/templates/*.tpl",
+    "packages/*/package.json",
+    "packages/*/src/**",
+    "Cargo.toml",
+    "build.rs",
+    "src/**/*.rs",
+    "src/updater/test-signature.json",
+    "examples/control-center/package.json",
+    "examples/control-center/tsconfig.json",
+    "examples/control-center/vite.config.ts",
+    "docs/CREATE.md"
+  ]
+}

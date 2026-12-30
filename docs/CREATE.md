@@ -1,0 +1,92 @@
+# 创建和分发 TauriDesktopKit 项目
+
+## 是否需要单独下载底座
+
+写了 `path = "../../TauriDesktopKit"`，Cargo 构建时就会从应用的 `src-tauri/Cargo.toml` 所在目录出发查找该路径。即使同时给了 `version`，找不到目录也不会自动去别处下载。运行编译好的 Windows 程序只需要正常运行环境和 WebView2，无需这份源码、Rust 或 Node.js。
+
+| 场景 | 选项 | Rust 代码来自哪里 | 四个前端包来自哪里 |
+| --- | --- | --- | --- |
+| 新项目，独立保存和交给同事 | 默认 | 应用内的 `vendor/tauri-desktop-kit` | 应用内的 `vendor/packages` |
+| 同时修改底座与应用 | `--kit <路径>` | 指定仓库 | 指定仓库 |
+| 多项目共用已托管的 Rust 库 | `--git <URL> --rev <提交>` 或 `--tag <标签>` | Cargo 下载并缓存 | 应用内的 `vendor/packages` |
+| 已发布 Rust 库 | `--registry-version <版本>` | Cargo 从默认注册表获取 | 应用内的 `vendor/packages` |
+
+这次提供本地压缩包。脚手架版本为 1.0.0，共享 Rust 库版本为 0.1.0，控制中心仍为 0.9.0。仓库没有配置可安装的远程地址。本地 npm 包标为 private，Rust 清单也关闭了发布。远程选项只生成依赖声明，需自行提供真实可用的来源。Git 或 registry 能省去手动下载，首次编译时 Cargo 仍需要把源码取到构建机。
+
+## 从压缩包创建应用
+
+在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。将 `create-tauri-desktop-kit-1.0.0.tgz` 放在准备创建项目的目录，再在该目录打开 PowerShell。
+
+~~~powershell
+npx.cmd --yes --package .\create-tauri-desktop-kit-1.0.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
+Set-Location .\MyApp
+npm.cmd install
+npm.cmd run desktop
+~~~
+
+向导方式可逐项选择目录、包名、应用标识、标题、模板、标题栏、开发端口、附加模块和依赖来源。
+
+~~~powershell
+npx.cmd --yes --package .\create-tauri-desktop-kit-1.0.0.tgz create-tauri-desktop-kit --interactive
+~~~
+
+如果已经在 TauriDesktopKit 仓库根目录，直接使用内置命令，不用先安装 npm 包。
+
+~~~powershell
+npm.cmd run create -- --interactive
+npm.cmd run create -- ..\MyTray --template tray --window native --port 1430 --yes
+npm.cmd run create -- ..\MyClock --template widget --features window-state,sqlite --title "桌面时钟" --identifier dev.studio.myclock --yes
+npm.cmd run create -- --help
+~~~
+
+命令只写入新目录或空目录。不会安装依赖、提交 Git 或启动应用。目录名可以是中文，此时可通过 `--name my-app` 单独指定英文包名。发布应用前请为每个产品选择唯一标识。不同应用共用标识会共用配置目录。
+
+`npm run desktop` 启动真实 Tauri 窗口，`npm run dev` 只运行 Vite，浏览器没有本机读写能力。默认端口为 1423。用 `npm run package` 构建优化版可执行文件，不创建安装程序。默认路径为 `src-tauri/target/release/<包名>.exe`。设置了 `CARGO_TARGET_DIR` 时以该目录为准。
+
+首次安装和编译通常仍需联网获取公开的 npm 与 Cargo 依赖。把生成的 `package-lock.json`、`src-tauri/Cargo.lock` 及 `vendor/` 一起提交到应用自己的仓库。后续构建可用 `npm ci` 和 `npm run package -- -- --locked`。将项目移到其他位置后，重新安装 npm 依赖以重建目录链接。
+
+## 选择模板
+
+| 模板 | 关闭和退出 | 默认启用的 Rust 模块 |
+| --- | --- | --- |
+| `desktop` | 关闭主窗退出 | `preferences` |
+| `tray` | 关闭收起，再次启动唤起原窗口。使用底栏或托盘菜单退出 | 再加 `tray` 和 `single-instance` |
+| `widget` | 同托盘版。可在 Windows 显式开关右上角的穿透时钟 | 再加 `overlay` |
+
+三个模板都提供便签、重载和主题选择。点击保存或按 Ctrl+S 将正文和主题写入应用配置目录下的 `preferences.json`。正文上限为 1 MiB UTF-8。读取失败后保留原件，修好文件再点击重试。普通版自定义关闭按钮、底栏退出和手动重载在有草稿时会先询问。系统直接退出或从托盘菜单退出前请先保存。
+
+`--window custom` 为默认标题栏，`--window native` 使用系统标题栏。图标和主题可在 `public/mark.svg`、`src-tauri/icons/icon.ico` 和 `src/brand.css` 替换。用 `--features` 追加模块，逗号分隔。`window-state` 会自动接入窗口布局保存，`single-instance` 会接入唤醒逻辑。其他额外模块只开启 Cargo 特性，应用自行选择接口、权限和业务行为。仅选择 `--features tray` 不会改变普通模板的关闭语义，常驻应用请选 `--template tray`。
+
+## 已有应用移除同级仓库依赖
+
+1. 将独立底座包里的 `vendor/` 放到应用根目录，与 `src-tauri/` 同级。有同名目录先比较文件，保留已有修改。只使用 Rust 的项目可只带上 `vendor/tauri-desktop-kit/`。
+2. 在 `src-tauri/Cargo.toml` 里把原依赖的 `path` 改为 `"../vendor/tauri-desktop-kit"`，保留现有的 `features` 和版本约束。例如普通应用可以这样写。
+
+~~~toml
+[dependencies]
+tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "0.1", features = ["preferences"] }
+~~~
+
+3. 如果应用使用了共享前端包，逐个将已有 `@tauri-desktop-kit/*` 依赖改到项目内部，例如 `"@tauri-desktop-kit/react-ui": "file:vendor/packages/react-ui"`。保持已有 React 和 Tailwind 配置。运行 `npm install` 更新锁文件和链接。
+4. 在应用根目录运行 `cargo tree --manifest-path src-tauri/Cargo.toml -i tauri-desktop-kit` 核对路径，按现有应用流程构建并检查变更。应用 ID、命令、权限和退出策略都归原应用。
+5. 升级时比较新旧 `vendor/`，替换需要的库和配套组件，再更新锁文件、编译与测试。随项目保存的副本不会跟着另一份底座工作区自动变化。
+
+## 多个项目共享一个版本
+
+准备好有权限访问的 Git 仓库后，优先按完整提交号固定 Rust 库。仓库可以是私有的。仓库根目录应有 `tauri-desktop-kit` 的 Cargo 清单以及清单引用的源码和工作区成员。以下示例使用环境变量，运行前设置真实地址和 40 位提交号。
+
+~~~powershell
+npm.cmd run create -- ..\MyTool --git "$env:KIT_GIT_URL" --rev "$env:KIT_GIT_REV" --yes
+~~~
+
+已有应用将 `path` 换为 `git` 和 `rev` 两个字段，保留原模块。提交应用的 `Cargo.lock`，CI 需有读取权限。不要把令牌或口令写进 URL。标签可移动，使用 `--tag` 时也请保留锁文件。要升级到新提交，更新 `rev` 并重新检查依赖和测试。只有在注册表真正发布且版本与模板兼容时，才使用 `--registry-version` 指定精确的稳定版本。
+
+如果只在本机联调，在底座仓库根目录运行下列命令。生成器尽量写相对路径，跨盘时会写本地绝对路径。其他机器需具备对应目录。
+
+~~~powershell
+npm.cmd run create -- ..\LocalApp --kit . --features window-state --yes
+~~~
+
+## 维护脚手架
+
+在底座根目录运行 `npm test` 检查命令行、模板和目录保护。执行 `npm pack` 生成本地 tgz。生成器使用 Node.js 内置模块，不需要把控制中心的 node_modules 或构建产物带到其他机器。用新包在空目录生成应用并构建，检查三种模板、窗口权限和版本来源后再交付。
