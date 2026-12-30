@@ -35,7 +35,26 @@ npm.cmd run tauri --prefix examples/control-center -- build --no-bundle --ci -- 
 
 默认输出到 `target/release/desktop-kit-demo.exe`。设置了 `CARGO_TARGET_DIR` 时以该目录为准。测试脚手架压缩包可执行 `npm.cmd pack`，再按[分发指南](CREATE.md)在新目录创建项目并单独导出库。验证导出物使用项目内部路径，移动后可重新安装和编译。
 
-[Windows 工作流](../.github/workflows/windows.yml)在推送到 main、提交拉取请求或手动触发时执行检查。工作流只申请仓库内容读取权限，不发布包或创建版本标签。没有设备的构建机跳过下方两项硬件相关测试。
+[Windows 工作流](../.github/workflows/windows.yml)在推送到 main、提交拉取请求或手动触发时只执行检查。没有设备的构建机跳过下方两项硬件相关测试。
+
+## 发布稳定版本
+
+1. 确认根目录的 `package.json` 版本及接入说明已更新。运行上面的测试，再用下面的命令本地试打包。目标应是尚未创建的目录。
+
+~~~powershell
+$tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
+./.github/scripts/package-release.ps1 -Destination .\artifacts\$tag -Tag $tag
+~~~
+
+2. 在准备发布的主分支提交上创建带注释的 Git 标签，标签格式为 `v主版本.次版本.修订号`。先核实版本尚未发布，再推送该标签。
+
+~~~powershell
+git tag -a $tag -m "TauriDesktopKit $tag"
+git push origin "refs/tags/$tag"
+~~~
+
+3. 标签推送触发只读检查。工作流会核对标签与脚手架版本，打包 tgz，再从该 tgz 实际导出底座、验证许可和 Cargo 清单、生成 ZIP 与 `SHA256SUMS.txt`。Windows 构建、测试全部通过后，独立发布任务才会取得仓库内容写权限，复核校验值并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
+4. 核对发布页的两个附件和校验文件。已分发的标签应保持不动，修正代码时发布新的修订号。
 
 ## 实机验收
 

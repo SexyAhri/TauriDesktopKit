@@ -15,7 +15,7 @@
 
 ## 从压缩包创建应用
 
-在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。将 `create-tauri-desktop-kit-1.1.0.tgz` 放在准备创建项目的目录，再在该目录打开 PowerShell。
+在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。从 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases/tag/v1.1.0) 下载 `create-tauri-desktop-kit-1.1.0.tgz`。用 `Get-FileHash` 与附件 `SHA256SUMS.txt` 核对 SHA-256 后，在准备创建项目的目录打开 PowerShell。
 
 ~~~powershell
 npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-desktop-kit MyApp --template desktop --yes
@@ -76,12 +76,13 @@ npx.cmd --yes --package .\create-tauri-desktop-kit-1.1.0.tgz create-tauri-deskto
 ~~~text
 KitExport/
   vendor/
+    LICENSE             底座的 MIT 授权文本
     tauri-desktop-kit/  Rust 库，不依赖控制中心工作区
     packages/           四个前端共享包
     versions.json       生成工具及所含组件版本
 ~~~
 
-默认创建完整应用时使用同一份 `vendor/`。Git 和注册表模式的版本清单只列随项目保存的前端组件，Rust 来源以 `Cargo.lock` 为准。`--kit` 模式直接使用指定的仓库，没有 `vendor/`。
+默认创建完整应用时使用同一份 `vendor/`。Git 和注册表模式的版本清单只列随项目保存的前端组件，Rust 来源以 `Cargo.lock` 为准。`--kit` 模式直接使用指定的仓库，没有 `vendor/`。各共享组件附有 MIT 授权文本。分发副本或实质性部分时应保留版权和许可声明，宿主应用自行选择许可。
 
 ## 已有应用移除同级仓库依赖
 
@@ -99,7 +100,23 @@ tauri-desktop-kit = { path = "../vendor/tauri-desktop-kit", version = "0.1", fea
 
 ## 多个项目共享一个版本
 
-准备好有权限访问的 Git 仓库后，优先按完整提交号固定 Rust 库。仓库可以是私有的。仓库根目录应有 `tauri-desktop-kit` 的 Cargo 清单以及清单引用的源码和工作区成员。以下示例使用环境变量，运行前设置真实地址和 40 位提交号。
+从底座仓库根目录创建新应用时，可以指定发布标签。首次编译由 Cargo 获取 Rust 库，前端组件仍随项目保存。
+
+~~~powershell
+npm.cmd run create -- ..\MyTrayApp --template tray --git https://github.com/SexyAhri/TauriDesktopKit.git --tag v1.1.0 --yes
+~~~
+
+已有应用可以直接修改 `src-tauri/Cargo.toml`。以下为托盘应用示例。普通窗口可省略 `features`。
+
+~~~toml
+[dependencies.tauri-desktop-kit]
+git = "https://github.com/SexyAhri/TauriDesktopKit.git"
+tag = "v1.1.0"
+version = "0.1"
+features = ["tray", "single-instance"]
+~~~
+
+在应用目录执行 `cargo tree --manifest-path src-tauri/Cargo.toml -i tauri-desktop-kit` 检查实际来源。发行标签与脚手架版本一致，Rust 库依然独立采用 0.1 版本约束。若需要固定到完整提交号，设置仓库地址和 40 位提交号后运行以下命令。
 
 ~~~powershell
 npm.cmd run create -- ..\MyTool --git "$env:KIT_GIT_URL" --rev "$env:KIT_GIT_REV" --yes

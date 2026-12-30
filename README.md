@@ -2,7 +2,7 @@
 
 用于 **Tauri 2** 的 Rust 桌面库、React 组件和项目脚手架。可以从普通窗口、托盘应用或 Windows 挂件开始，也可以只给现有应用接入一项能力。应用自己管理标识、命令、窗口权限和退出行为。
 
-[创建与分发](docs/CREATE.md) · [窗口与界面](docs/DESKTOP.md) · [系统与数据服务](docs/SERVICES.md) · [开发与验证](docs/DEVELOPMENT.md)
+[下载最新版本](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) · [创建与分发](docs/CREATE.md) · [窗口与界面](docs/DESKTOP.md) · [系统与数据服务](docs/SERVICES.md) · [开发与验证](docs/DEVELOPMENT.md) · [MIT 许可证](LICENSE)
 
 ## 新建桌面应用
 
@@ -27,13 +27,25 @@ npm.cmd run desktop
 
 ## 接入已有应用
 
-在底座仓库根目录导出公共库，目标选择新目录或空目录。
+在应用的 `src-tauri/Cargo.toml` 中固定 Git 标签，Cargo 会自动获取 Rust 库。若已有同名依赖，替换原来的 `path`，保留应用自己的特性。
+
+~~~toml
+[dependencies.tauri-desktop-kit]
+git = "https://github.com/SexyAhri/TauriDesktopKit.git"
+tag = "v1.1.0"
+version = "0.1"
+features = ["window-state"]
+~~~
+
+Git 标签标识底座整套发行版，`version` 约束 Rust 库的版本。将应用的 `Cargo.lock` 一起提交，用于锁定实际的 Git 提交。
+
+如果需要将源码放进应用，可从 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) 下载独立底座 ZIP，也可以在底座仓库根目录导出公共库，目标选择新目录或空目录。
 
 ~~~powershell
 npm.cmd run create -- ..\KitExport --vendor-only
 ~~~
 
-把 `KitExport/vendor/` 放到应用根目录，与 `src-tauri/` 同级。向应用的 `src-tauri/Cargo.toml` 添加依赖。已有依赖时只需要调整来源，保留当前特性。
+把导出的 `vendor/` 目录放到应用根目录，与 `src-tauri/` 同级。选择此方式时用以下配置替代 Git 依赖。
 
 ~~~toml
 [dependencies]
