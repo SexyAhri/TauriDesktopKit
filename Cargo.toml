@@ -2,6 +2,7 @@
 name = "tauri-desktop-kit"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 publish = false
 description = "Composable desktop services for independent Tauri 2 applications"
 

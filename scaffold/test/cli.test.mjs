@@ -133,6 +133,23 @@ test('standalone export matches every vendored application file and its source v
   assert.notEqual(run(cwd, fresh, '--vendor-only', '--yes').status, 0)
 })
 
+test('MIT terms follow independently copied components without licensing the host app', t => {
+  const app = create(workspace(t), 'license-check')
+  const license = read(root, 'LICENSE').replaceAll('\r\n', '\n')
+  assert.match(license, /^MIT License\n/)
+  assert.equal(json(root, 'package.json').license, 'MIT')
+  assert.equal(read(app, 'vendor/LICENSE'), license)
+  assert.equal(read(app, 'vendor/tauri-desktop-kit/LICENSE'), license)
+  assert.match(read(app, 'vendor/tauri-desktop-kit/Cargo.toml'), /^license = "MIT"$/m)
+  for (const pkg of readdirSync(join(app, 'vendor/packages'))) {
+    assert.equal(read(app, 'vendor/packages/' + pkg + '/LICENSE'), license)
+    assert.equal(json(app, 'vendor/packages/' + pkg + '/package.json').license, 'MIT')
+  }
+  assert.ok(!existsSync(join(app, 'LICENSE')))
+  assert.equal(json(app, 'package.json').license, undefined)
+  assert.doesNotMatch(read(app, 'src-tauri/Cargo.toml'), /^license\s*=/m)
+})
+
 test('standalone export rejects application settings and keeps existing contents intact', t => {
   const cwd = workspace(t)
   assert.notEqual(run(cwd, '--vendor-only').status, 0)

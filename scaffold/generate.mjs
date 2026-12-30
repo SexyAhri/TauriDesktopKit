@@ -92,12 +92,16 @@ function vendor(files, source, target, predicate) {
 
 function collectVendor(files, includeRust) {
   const versions = { generator: version, rust: {}, npm: {} }
+  // 各组件可以单独拷入其他应用，授权文本随每一份源码分发。
+  const license = read("LICENSE")
+  files.set("vendor/LICENSE", license)
   for (const pkg of packages) {
     const source = "packages/" + pkg
     const target = "vendor/" + source
     const metadata = read(source + "/package.json")
     const info = JSON.parse(metadata)
     versions.npm[info.name] = info.version
+    files.set(target + "/LICENSE", license)
     files.set(target + "/package.json", metadata)
     vendor(files, source + "/src", target + "/src", file => /\.(tsx?|css)$/.test(file))
   }
@@ -106,6 +110,7 @@ function collectVendor(files, includeRust) {
     const crateVersion = manifest.match(/^version\s*=\s*"([^"]+)"/m)?.[1]
     check(crateVersion, "无法从 Cargo.toml 读取底座版本。")
     versions.rust["tauri-desktop-kit"] = crateVersion
+    files.set(path + "/LICENSE", license)
     files.set(path + "/Cargo.toml", manifest
       .replace(/\[workspace\][\s\S]*?(?=\[features\])/, "")
       .replace(/\[profile\.dev\][^\[]*$/, "").trimEnd() + "\n")
@@ -117,6 +122,7 @@ function collectVendor(files, includeRust) {
 
 function frontend(files, name, port, dest, dep) {
   const app = JSON.parse(read("examples/control-center/package.json"))
+  delete app.license // 新应用自行决定许可，不继承控制中心的声明。
   app.name = name
   app.version = "0.1.0"
   app.scripts.desktop = "tauri dev"
