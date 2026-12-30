@@ -124,7 +124,9 @@ jobs:
             assets+=("$prefix-setup.exe.sig" latest.json)
           fi
           for asset in "${assets[@]}"; do
-            grep -Fqx "$(sha256sum "$asset")" SHA256SUMS.txt
+            # Git Bash marks binary files with '*'. The manifest always uses two spaces.
+            digest=$(sha256sum "$asset")
+            grep -Fqx "${digest%% *}  $asset" SHA256SUMS.txt
           done
           cat > ../notes.md <<EOF
           ## TauriDesktopKit $GITHUB_REF_NAME
