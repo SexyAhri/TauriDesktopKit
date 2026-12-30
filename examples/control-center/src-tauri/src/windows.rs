@@ -217,8 +217,12 @@ pub fn park(window: &WebviewWindow) -> tauri::Result<()> {
         .idle(window.label())
         .ok_or(tauri::Error::WindowNotFound)?;
     let activity = Topic::new("tool-activity")?;
-    window.hide()?;
-    slot.release_after(window, REUSE);
+    if window.label() == LOGS {
+        slot.park(window, REUSE)?;
+    } else {
+        // Overlay::hide already detached the clock and hid its WebView.
+        slot.release_after(window, REUSE);
+    }
     if let Err(error) = activity.send(app, window.label(), &false) {
         slot.cancel();
         return Err(error);
@@ -228,15 +232,26 @@ pub fn park(window: &WebviewWindow) -> tauri::Result<()> {
 
 pub fn wake(app: &AppHandle, label: &str) -> tauri::Result<()> {
     let windows = app.state::<Windows>();
-    if windows.idle(label).is_some_and(IdleWindow::cancel) {
-        if let Some(window) = app.get_webview_window(label) {
-            if let Err(error) = Topic::new("tool-activity")?.send(app, label, &true) {
-                let _ = window.destroy();
-                return Err(error);
-            }
+    let slot = windows.idle(label).ok_or(tauri::Error::WindowNotFound)?;
+    let Some(window) = app.get_webview_window(label) else {
+        slot.cancel();
+        return Ok(());
+    };
+    let active = if label == LOGS {
+        slot.resume(&window)
+    } else {
+        Ok(slot.cancel())
+    };
+    let result = active.and_then(|resumed| {
+        if resumed {
+            Topic::new("tool-activity")?.send(app, label, &true)?;
         }
+        Ok(())
+    });
+    if result.is_err() {
+        let _ = window.destroy();
     }
-    Ok(())
+    result
 }
 
 #[tauri::command]
