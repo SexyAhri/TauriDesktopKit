@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-kit-demo"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-desktop-kit"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "reqwest",
