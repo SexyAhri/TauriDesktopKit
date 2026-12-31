@@ -121,6 +121,9 @@ try {
   await visibleOn(normal.find(d => d.current))
   await close()
   await phase("complete", { restored: info(normal) })
+} catch (error) {
+  await phase("stopped", { reason: error.message })
+  throw error
 } finally {
   await qa?.dispose()
 }
