@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
 import { launch, until } from "./windows.mjs"
 import { checkSettings } from "./settings.mjs"
+import { checkMotion } from "./motion.mjs"
 
 const target = resolve(process.env.CARGO_TARGET_DIR || "target", "debug")
 const results = resolve(process.argv[2] || join(target, "qa"))
@@ -57,7 +58,7 @@ async function sidebar() {
   const original = await panel.boundingBox()
   await main.locator("#nav-text").press("Control+Shift+s")
   await main.locator("#toggle-sidebar[aria-expanded=false]:focus").waitFor()
-  assert(await main.locator("#kit-nav").isHidden())
+  await main.locator("#kit-nav").waitFor({ state: "hidden" })
   assert((await panel.boundingBox()).width > original.width)
   await resize(372, 475)
   await main.locator("#kit-nav[aria-orientation=horizontal]").waitFor()
@@ -71,7 +72,7 @@ async function sidebar() {
   await screenshot(main, "sidebar-collapsed")
   await click("toggle-sidebar")
   await main.locator("#kit-nav[aria-orientation=vertical]").waitFor()
-  assert.equal((await panel.boundingBox()).width, original.width)
+  await until("editor width after expanding the sidebar", async () => (await panel.boundingBox()).width === original.width)
   qa.closeMain()
   const dialog = main.getByRole("alertdialog")
   await dialog.waitFor()
@@ -174,6 +175,7 @@ try {
   if (await main.locator("#save").isEnabled()) await save()
   await screenshot(main, "main-light")
   await sidebar()
+  await checkMotion(qa)
   await click("nav-logs")
   await logTable(main, "logs")
   await click("open-log-window")
