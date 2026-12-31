@@ -68,17 +68,15 @@ try {
     const enabled = await displays()
     return enabled.length === 2 && new Set(enabled.map(scale)).size === 2 && enabled
   }, waitForOperator)
-  const first = mixed.find(d => d.current)
-  const second = mixed.find(d => !d.current)
-  assert(first && second)
-  await move(second)
-  await move(first)
-  await move(second)
+  const [lower, higher] = mixed.toSorted((a, b) => scale(a) - scale(b))
+  await move(higher)
+  await move(lower)
+  await move(higher)
 
   await phase("disconnect-test-monitor", { mixedDpi: info(mixed) })
   const stillConnected = await until("operator to disconnect the test monitor", async () => {
     const enabled = await displays()
-    return enabled.length === 1 && enabled[0].id !== second.id && enabled[0]
+    return enabled.length === 1 && enabled[0].id !== higher.id && enabled[0]
   }, waitForOperator)
   await visibleOn(stillConnected)
   await close()
@@ -100,9 +98,13 @@ try {
   await phase("sleep-and-wake", { reconnected: info(restored) })
   const resumed = await until("Windows to report a resume from sleep", async () => {
     await sleep(2000)
-    return ps(`$time = [DateTime]::Parse('${start}').ToLocalTime()
-    Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Power-Troubleshooter'; Id=1; StartTime=$time} -MaxEvents 1 -ErrorAction SilentlyContinue |
-      ForEach-Object { $_.RecordId }`)
+    try {
+      return ps(`$time = [DateTime]::Parse('${start}').ToLocalTime()
+      Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Power-Troubleshooter'; Id=1; StartTime=$time} -MaxEvents 1 -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.RecordId }`)
+    } catch (error) {
+      if (error.code !== "ETIMEDOUT") throw error
+    }
   }, waitForOperator)
   assert(qa.alive() && qa.child.pid === host)
   assert.equal(await qa.main.locator("#scratch-text").inputValue(), draft)

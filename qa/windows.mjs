@@ -41,28 +41,53 @@ export async function openHost(executable, identifier, workspace, profile) {
   await new Promise(resolve => portProbe.close(resolve))
   await mkdir(workspace, { recursive: true })
   const start = performance.now()
-  const child = spawn(exe, [], { cwd: dirname(exe), windowsHide: true, stdio: "ignore", env: {
+  const child = spawn(exe, [], { cwd: dirname(exe), windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: {
     ...process.env, WEBVIEW2_USER_DATA_FOLDER: resolve(workspace, "webview-" + identifier),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
   } })
+  let stderr = ""
+  child.stderr.setEncoding("utf8")
+  child.stderr.on("data", value => { stderr = (stderr + value).slice(-1600) })
   await once(child, "spawn")
   const alive = () => child.exitCode === null && child.signalCode === null
   const exited = async () => {
     await until("normal exit", () => !alive(), 8000)
     assert.equal(child.exitCode, 0)
   }
+  let lastProbe = "no response"
   try {
     const endpoint = await until("isolated WebView2", async () => {
       assert(alive(), "QA process exited before opening a webview")
-      return fetch("http://127.0.0.1:" + port + "/json/version", {
-        redirect: "error", signal: AbortSignal.timeout(800),
-      }).then(r => r.json()).then(j => j.webSocketDebuggerUrl).catch(() => null)
-    })
+      try {
+        const response = await fetch("http://127.0.0.1:" + port + "/json/version", {
+          redirect: "error", signal: AbortSignal.timeout(800),
+        })
+        lastProbe = "HTTP " + response.status
+        return response.ok && (await response.json()).webSocketDebuggerUrl
+      } catch (error) {
+        lastProbe = error.cause?.code ?? error.name
+        return null
+      }
+    }, process.env.RUNNER_ENVIRONMENT === "github-hosted" ? 45000 : 15000)
     const ws = new URL(endpoint)
     assert(ws.protocol === "ws:" && ["localhost", "127.0.0.1"].includes(ws.hostname) && Number(ws.port) === port)
     ws.hostname = "127.0.0.1"
     return { child, start, alive, exited, ws }
   } catch (e) {
+    if (alive() && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+      try {
+        const details = ps(`$p = Get-Process -Id ${child.pid}
+          $children = @(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${child.pid}')
+          $listeners = @(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue)
+          [pscustomobject]@{ hasWindow = [bool]$p.MainWindowHandle; session = $p.SessionId;
+            children = @($children | Select-Object -ExpandProperty Name);
+            listeners = @($listeners | Select-Object -ExpandProperty OwningProcess) } | ConvertTo-Json -Compress`)
+        console.error("Isolated host startup:", details, "local probe:", lastProbe)
+      } catch {
+        console.error("Isolated host diagnostics unavailable. Local probe:", lastProbe)
+      }
+    }
+    if (stderr) console.error(stderr)
     if (alive()) child.kill()
     throw e
   }
