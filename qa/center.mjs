@@ -48,6 +48,31 @@ async function denied(page, name, args) {
   await assert.rejects(invoke(page, name, args), /not allowed|denied|ACL/i)
 }
 
+async function displayRoundTrip() {
+  const list = () => invoke(main, "list_displays")
+  const displays = await list()
+  const origin = displays.find(display => display.current)
+  assert(origin)
+  await assert.rejects(invoke(main, "move_to_display", { id: "missing-monitor" }))
+  if (displays.length === 1) {
+    assert.equal(await main.locator("#display").count(), 0)
+    return
+  }
+  await main.locator("#display").waitFor()
+  const scale = display => Number(display.id.slice(display.id.lastIndexOf(":") + 1))
+  const move = async display => {
+    await invoke(main, "move_to_display", { id: display.id })
+    await until("window on the selected display", async () => (await list()).some(d => d.id === display.id && d.current))
+    await until("WebView scale after moving", () => main.evaluate(expected =>
+      Math.abs(devicePixelRatio - expected) < .02, scale(display)))
+    assert(await main.evaluate(() => innerWidth <= screen.availWidth + 1 && innerHeight <= screen.availHeight + 1))
+  }
+  const targets = displays.filter(display => !display.current)
+  for (const target of targets) await move(target)
+  await move(origin)
+  console.log("Native cross-display round trip", displays.length, "scales", displays.map(scale).join(", "))
+}
+
 async function sidebar() {
   const draft = "临时便签 · 关闭窗口前保留草稿"
   const editor = main.locator("#scratch-text")
@@ -162,13 +187,7 @@ async function downloads() {
 try {
   await main.locator("#options:enabled").waitFor()
   qa.mainHandle()
-  const displays = await invoke(main, "list_displays")
-  assert(displays.length && displays.some(d => d.current))
-  await assert.rejects(invoke(main, "move_to_display", { id: "missing-monitor" }))
-  await invoke(main, "move_to_display", { id: displays.find(d => d.current).id })
-  if (displays.length > 1) await main.locator("#display").waitFor()
-  else assert.equal(await main.locator("#display").count(), 0)
-
+  await displayRoundTrip()
   await resize(736, 559)
   await select("language", "简体中文")
   await click("theme-light")
@@ -217,7 +236,7 @@ try {
   await save()
   if (acrylic === "acrylic") await logs.locator("html[data-material=acrylic]").waitFor()
   assert.equal(await clock.locator("html[data-material]").count(), 0)
-  console.log("Displays", displays.length, "system backdrops", mica, acrylic)
+  console.log("System backdrops", mica, acrylic)
   await screenshot(main, "main-dark")
   await resize(372, 475)
   await screenshot(main, "main-narrow")

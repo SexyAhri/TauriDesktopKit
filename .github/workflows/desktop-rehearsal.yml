@@ -1,0 +1,46 @@
+name: Windows desktop rehearsal
+
+on:
+  push:
+    branches: ['verify/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [control-center, installed-update]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check release policy without signing credentials
+        if: matrix.suite == 'control-center'
+        shell: pwsh
+        run: |
+          ./qa/check-release-policy.ps1
+          ./qa/check-authenticode.ps1
+          node qa/check-release.mjs
+      - name: Install desktop and QA dependencies
+        run: |
+          npm.cmd ci --prefix examples/control-center --no-audit --no-fund
+          npm.cmd ci --prefix qa --no-audit --no-fund
+      - name: Exercise real WebView2 windows
+        if: matrix.suite == 'control-center'
+        shell: pwsh
+        run: ./qa/check-center.ps1 -Results (Join-Path $env:RUNNER_TEMP 'center-rehearsal')
+      - name: Install, update and uninstall a disposable app
+        if: matrix.suite == 'installed-update'
+        shell: pwsh
+        run: node qa/install-flow.mjs (Join-Path $env:RUNNER_TEMP 'install-rehearsal')
