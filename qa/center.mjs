@@ -48,6 +48,17 @@ async function denied(page, name, args) {
   await assert.rejects(invoke(page, name, args), /not allowed|denied|ACL/i)
 }
 
+async function checkTitlebarBackground(page) {
+  const alpha = await page.locator(".kit-titlebar").evaluate(titlebar => {
+    const canvas = document.createElement("canvas")
+    const context = canvas.getContext("2d")
+    context.fillStyle = getComputedStyle(titlebar).backgroundColor
+    context.fillRect(0, 0, 1, 1)
+    return context.getImageData(0, 0, 1, 1).data[3]
+  })
+  assert.equal(alpha, 255, "Transparent titlebars can show native Windows caption glyphs beneath custom controls")
+}
+
 async function displayRoundTrip() {
   const list = () => invoke(main, "list_displays")
   const displays = await list()
@@ -220,6 +231,7 @@ try {
     document.documentElement.dataset.material || (document.getElementById("material-notice") && "solid"))
   const mica = await until("Mica or explained fallback", applied)
   assert(["mica", "solid"].includes(mica))
+  await checkTitlebarBackground(main)
   for (const child of [clock, logs]) assert.equal(await child.locator("html").getAttribute("lang"), "zh-CN")
   await save()
   for (const child of [clock, logs]) await child.locator("html[lang=en-US]").waitFor()
@@ -235,6 +247,8 @@ try {
   assert(["acrylic", "solid"].includes(acrylic))
   await save()
   if (acrylic === "acrylic") await logs.locator("html[data-material=acrylic]").waitFor()
+  await checkTitlebarBackground(main)
+  await checkTitlebarBackground(logs)
   assert.equal(await clock.locator("html[data-material]").count(), 0)
   console.log("System backdrops", mica, acrylic)
   await screenshot(main, "main-dark")
