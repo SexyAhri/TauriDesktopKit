@@ -72,19 +72,20 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $options.Tag = $env:GITHUB_REF_NAME
             if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:DESKTOP_KIT_UPDATE_PUBLIC_KEY) {
+              if ($env:GITHUB_REF_PROTECTED -ne 'true') { throw 'Signed updates require a protected release tag.' }
               $options.UpdateRepository = $env:GITHUB_REPOSITORY
             }
           }
           ./.github/scripts/package-windows.ps1 @options
       - name: Sign version-bound Windows update
-        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./.github/scripts/sign-windows.ps1 -Destination "$env:RUNNER_TEMP/distribution" -Tag $env:GITHUB_REF_NAME -UpdateRepository $env:GITHUB_REPOSITORY
       - name: Verify the signed feed and installer with the updater
-        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
         shell: pwsh
         env:
           DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
