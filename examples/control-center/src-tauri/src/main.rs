@@ -2,6 +2,8 @@
 
 mod downloads;
 mod overlay;
+#[cfg(all(windows, debug_assertions))]
+mod qa_webview;
 mod settings;
 mod sound;
 mod text;
@@ -208,6 +210,8 @@ fn main() {
     #[cfg(windows)]
     let context = {
         let mut context = context;
+        #[cfg(debug_assertions)]
+        qa_webview::configure(context.config_mut());
         for window in &mut context.config_mut().app.windows {
             if matches!(window.label.as_str(), "main" | "logs") {
                 window.transparent = true;

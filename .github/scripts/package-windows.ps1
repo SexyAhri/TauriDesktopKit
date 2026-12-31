@@ -108,7 +108,7 @@ if ((Get-Item -LiteralPath $source).VersionInfo.ProductVersion -cne $version) { 
 $bytes = [IO.File]::ReadAllBytes($source)
 $binary = [Text.Encoding]::UTF8.GetString($bytes)
 if (!$binary.Contains($manifest.identifier)) { throw 'Missing production application identifier.' }
-foreach ($value in @('dev.kit.qa.', 'kit-qa-', 'dev.kit.check.') + @($paths.Values)) {
+foreach ($value in @('dev.kit.qa.', 'kit-qa-', 'dev.kit.check.', 'DESKTOP_KIT_QA_WEBVIEW2_PORT') + @($paths.Values)) {
     foreach ($form in $value, $value.Replace('\', '/')) {
         if ($binary.Contains($form, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Release executable contains a QA identifier or absolute build path.'

@@ -160,6 +160,11 @@ impl Session {
                         .map_err(public)?
                         .title("Desktop Kit Clock")
                         .disable_drag_drop_handler();
+                #[cfg(all(windows, debug_assertions))]
+                let builder = match crate::qa_webview::clock_arguments(app.config()) {
+                    Some(args) => builder.additional_browser_args(args),
+                    None => builder,
+                };
                 let win = overlay::build(builder).await.map_err(public)?;
                 self.controller = Some(Overlay::new(win));
             }

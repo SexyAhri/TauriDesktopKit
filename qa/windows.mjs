@@ -41,8 +41,12 @@ export async function openHost(executable, identifier, workspace, profile) {
   await new Promise(resolve => portProbe.close(resolve))
   await mkdir(workspace, { recursive: true })
   const start = performance.now()
+  // The QA control center uses its isolated app directory and the WebView2 API
+  // when the runtime ignores user-scoped WEBVIEW2_* settings on an elevated host.
   const child = spawn(exe, [], { cwd: dirname(exe), windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: {
-    ...process.env, WEBVIEW2_USER_DATA_FOLDER: resolve(workspace, "webview-" + identifier),
+    ...process.env,
+    DESKTOP_KIT_QA_WEBVIEW2_PORT: String(port),
+    WEBVIEW2_USER_DATA_FOLDER: resolve(workspace, "webview-" + identifier),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-address=127.0.0.1 --remote-debugging-port=" + port,
   } })
   let stderr = ""
@@ -68,7 +72,7 @@ export async function openHost(executable, identifier, workspace, profile) {
         lastProbe = error.cause?.code ?? error.name
         return null
       }
-    }, process.env.RUNNER_ENVIRONMENT === "github-hosted" ? 45000 : 15000)
+    })
     const ws = new URL(endpoint)
     assert(ws.protocol === "ws:" && ["localhost", "127.0.0.1"].includes(ws.hostname) && Number(ws.port) === port)
     ws.hostname = "127.0.0.1"
