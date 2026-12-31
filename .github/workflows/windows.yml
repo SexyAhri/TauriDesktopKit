@@ -14,11 +14,23 @@ jobs:
   verify:
     runs-on: windows-latest
     timeout-minutes: 100
+    outputs:
+      signed_update: ${{ steps.release_policy.outputs.signed_update }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check release policy
+        id: release_policy
+        shell: pwsh
+        env:
+          DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
+        run: |
+          ./qa/check-release-policy.ps1
+          ./qa/check-authenticode.ps1
+          $signedUpdate = ./.github/scripts/release-policy.ps1
+          "signed_update=$signedUpdate" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -67,25 +79,36 @@ jobs:
         shell: pwsh
         env:
           DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
+          SIGNED_UPDATE: ${{ steps.release_policy.outputs.signed_update }}
         run: |
           $options = @{ Destination = Join-Path $env:RUNNER_TEMP 'distribution' }
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $options.Tag = $env:GITHUB_REF_NAME
-            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:DESKTOP_KIT_UPDATE_PUBLIC_KEY) {
-              if ($env:GITHUB_REF_PROTECTED -ne 'true') { throw 'Signed updates require a protected release tag.' }
+            if ($env:SIGNED_UPDATE -eq 'true') {
               $options.UpdateRepository = $env:GITHUB_REPOSITORY
             }
           }
           ./.github/scripts/package-windows.ps1 @options
+      - name: Sign Windows executables with Authenticode
+        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.DESKTOP_KIT_AUTHENTICODE_THUMBPRINT != ''
+        shell: pwsh
+        env:
+          DESKTOP_KIT_AUTHENTICODE_THUMBPRINT: ${{ vars.DESKTOP_KIT_AUTHENTICODE_THUMBPRINT }}
+          DESKTOP_KIT_AUTHENTICODE_TIMESTAMP_URL: ${{ vars.DESKTOP_KIT_AUTHENTICODE_TIMESTAMP_URL }}
+          DESKTOP_KIT_AUTHENTICODE_PFX_BASE64: ${{ secrets.DESKTOP_KIT_AUTHENTICODE_PFX_BASE64 }}
+          DESKTOP_KIT_AUTHENTICODE_PFX_PASSWORD: ${{ secrets.DESKTOP_KIT_AUTHENTICODE_PFX_PASSWORD }}
+        run: |
+          if ($env:GITHUB_REF_PROTECTED -ne 'true') { throw 'Authenticode requires a protected release tag.' }
+          ./.github/scripts/sign-authenticode.ps1 -Destination "$env:RUNNER_TEMP/distribution" -Tag $env:GITHUB_REF_NAME
       - name: Sign version-bound Windows update
-        if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        if: steps.release_policy.outputs.signed_update == 'true'
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: ./.github/scripts/sign-windows.ps1 -Destination "$env:RUNNER_TEMP/distribution" -Tag $env:GITHUB_REF_NAME -UpdateRepository $env:GITHUB_REPOSITORY
       - name: Verify the signed feed and installer with the updater
-        if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected && vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY != ''
+        if: steps.release_policy.outputs.signed_update == 'true'
         shell: pwsh
         env:
           DESKTOP_KIT_UPDATE_PUBLIC_KEY: ${{ vars.DESKTOP_KIT_UPDATE_PUBLIC_KEY }}
@@ -115,14 +138,19 @@ jobs:
         working-directory: distribution
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED_UPDATE: ${{ needs.verify.outputs.signed_update }}
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
           version="${GITHUB_REF_NAME#v}"
           prefix="DesktopKit-$GITHUB_REF_NAME-windows-x64"
           assets=("create-tauri-desktop-kit-$version.tgz" "TauriDesktopKit-$GITHUB_REF_NAME-vendor.zip" "$prefix.exe" "$prefix-setup.exe")
-          if [[ -f latest.json || -f "$prefix-setup.exe.sig" ]]; then
+          if [[ "$SIGNED_UPDATE" == true ]]; then
             assets+=("$prefix-setup.exe.sig" latest.json)
+          elif [[ "$SIGNED_UPDATE" != false || "${GITHUB_REPOSITORY,,}" == sexyahri/tauridesktopkit ||
+                  -e latest.json || -e "$prefix-setup.exe.sig" ]]; then
+            echo 'The release artifacts do not match the update signing policy.' >&2
+            exit 1
           fi
           for asset in "${assets[@]}"; do
             # Git Bash marks binary files with '*'. The manifest always uses two spaces.
