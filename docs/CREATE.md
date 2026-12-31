@@ -4,7 +4,7 @@
 
 | 选择 | CLI、Rust 和前端 | 适用情况 |
 | --- | --- | --- |
-| 本页的 2.0.1 | CLI、Rust 库、五个前端包和控制中心均为 2.0.1 | 使用对应源码、脚手架 tgz 或独立 ZIP。远程依赖先确认 GitHub 已有对应标签 |
+| 本页的 2.0.2 | CLI、Rust 库、五个前端包和控制中心均为 2.0.2 | 使用对应源码、脚手架 tgz 或独立 ZIP。远程依赖先确认 GitHub 已有对应标签 |
 | [v1.1.0](https://github.com/SexyAhri/TauriDesktopKit/releases/tag/v1.1.0) | CLI 1.1.0、Rust 0.1.0、四个前端包 | 继续维护首版，或作为迁移起点。旧 CLI 只负责新建与导出 |
 
 2.x 的兼容范围包括公开 Rust 模块、Cargo 特性名、已提供的诊断码、前端包导出、组件属性和 CLI 已记录的选项。补丁版本修复缺陷，次版本可增加可选功能。移除或更改已有调用所需的参数、切换默认行为、要求宿主增加权限等不兼容改动留给主版本。工具遇到来自更高版本的项目会阻止写入，先用匹配的新版工具检查。
@@ -26,10 +26,10 @@
 
 ## 从压缩包创建应用
 
-在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。下例使用本地 `create-tauri-desktop-kit-2.0.1.tgz`，也可以在对应源码根目录执行 `npm.cmd pack` 生成。使用分发包时，先用 `Get-FileHash` 与 `SHA256SUMS.txt` 核对 SHA-256，在压缩包目录打开 PowerShell。
+在 Windows 使用 Node.js 22.13 或更新版本、npm、Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。建议使用 Node.js 24 或更新版本。下例使用本地 `create-tauri-desktop-kit-2.0.2.tgz`，也可以在对应源码根目录执行 `npm.cmd pack` 生成。使用分发包时，先用 `Get-FileHash` 与 `SHA256SUMS.txt` 核对 SHA-256，在压缩包目录打开 PowerShell。
 
 ~~~powershell
-npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.1.tgz create-tauri-desktop-kit MyApp --template desktop --yes
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.2.tgz create-tauri-desktop-kit MyApp --template desktop --yes
 Set-Location .\MyApp
 npm.cmd install
 npm.cmd run desktop
@@ -38,7 +38,7 @@ npm.cmd run desktop
 向导方式可逐项选择目录、包名、应用标识、标题、模板、标题栏、开发端口、附加模块和依赖来源。
 
 ~~~powershell
-npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.1.tgz create-tauri-desktop-kit --interactive
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.2.tgz create-tauri-desktop-kit --interactive
 ~~~
 
 如果已经在 TauriDesktopKit 仓库根目录，直接使用内置命令，不用先安装 npm 包。
@@ -79,7 +79,7 @@ npm.cmd run create -- ..\KitExport --vendor-only
 只有本地压缩包时，在 tgz 所在目录运行以下命令。
 
 ~~~powershell
-npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.1.tgz create-tauri-desktop-kit KitExport --vendor-only
+npx.cmd --yes --offline --package .\create-tauri-desktop-kit-2.0.2.tgz create-tauri-desktop-kit KitExport --vendor-only
 ~~~
 
 目标必须是新目录或空目录。`--vendor-only` 不接受应用配置、交互向导或其他依赖来源。命令不会进入已有产品目录改文件，也不会安装第三方依赖。

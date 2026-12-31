@@ -4,7 +4,7 @@
 
 [下载最新版本](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) · [创建与分发](docs/CREATE.md) · [窗口与界面](docs/DESKTOP.md) · [系统与数据服务](docs/SERVICES.md) · [开发与验证](docs/DEVELOPMENT.md) · [MIT 许可证](LICENSE)
 
-本页对应 **2.0.1** 源码。使用时先核对 `package.json` 或 `vendor/versions.json`。旧版接入和迁移见[版本选择](docs/CREATE.md#版本与兼容范围)。
+本页对应 **2.0.2** 源码。使用时先核对 `package.json` 或 `vendor/versions.json`。旧版接入和迁移见[版本选择](docs/CREATE.md#版本与兼容范围)。
 
 ## 新建桌面应用
 
@@ -52,7 +52,7 @@ version = "0.1"
 features = ["window-state"]
 ~~~
 
-使用 2.x 时，将 Git 依赖改为 `tag = "v2.0.1"` 和 `version = "2"`，保留应用自己的特性。将应用的 `Cargo.lock` 一起提交，用于锁定实际的 Git 提交。
+使用 2.x 时，将 Git 依赖改为 `tag = "v2.0.2"` 和 `version = "2"`，保留应用自己的特性。将应用的 `Cargo.lock` 一起提交，用于锁定实际的 Git 提交。
 
 如果需要将源码放进应用，可从 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases/latest) 下载独立底座 ZIP，也可以在底座仓库根目录导出公共库，目标选择新目录或空目录。
 
