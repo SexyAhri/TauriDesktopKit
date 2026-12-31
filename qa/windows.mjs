@@ -59,9 +59,9 @@ export async function openHost(executable, identifier, workspace, profile) {
     assert.equal(child.exitCode, 0)
   }
   let lastProbe = "no response"
-  try {
+  async function debuggerEndpoint() {
     const endpoint = await until("isolated WebView2", async () => {
-      assert(alive(), "QA process exited before opening a webview")
+      assert(alive(), "QA process exited while waiting for a webview")
       try {
         const response = await fetch("http://127.0.0.1:" + port + "/json/version", {
           redirect: "error", signal: AbortSignal.timeout(800),
@@ -76,7 +76,10 @@ export async function openHost(executable, identifier, workspace, profile) {
     const ws = new URL(endpoint)
     assert(ws.protocol === "ws:" && ["localhost", "127.0.0.1"].includes(ws.hostname) && Number(ws.port) === port)
     ws.hostname = "127.0.0.1"
-    return { child, start, alive, exited, ws }
+    return ws
+  }
+  try {
+    return { child, start, alive, exited, ws: await debuggerEndpoint(), debuggerEndpoint }
   } catch (e) {
     if (alive() && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
       try {
@@ -98,23 +101,20 @@ export async function openHost(executable, identifier, workspace, profile) {
 }
 
 export async function launch(executable, identifier, workspace, profile) {
-  const { child, start, alive, exited, ws } = await openHost(executable, identifier, workspace, profile)
+  const { child, start, alive, exited, ws, debuggerEndpoint } = await openHost(executable, identifier, workspace, profile)
   const issues = []
   let browser
+  let context
+  let main
   async function dispose() {
     await browser?.close().catch(() => {})
     if (alive()) child.kill()
   }
   try {
-    browser = await chromium.connectOverCDP(ws.href, {timeout: 12000})
-    const context = browser.contexts()[0]
-    context.setDefaultTimeout(8000)
     function watch(page) {
       page.on("pageerror", e => issues.push(e.message))
       page.on("console", m => { if (m.type() === "error") issues.push(m.text()) })
     }
-    context.pages().forEach(watch)
-    context.on("page", watch)
     const find = label => until("webview " + label, async () => {
       assert(alive())
       for (const page of context.pages()) {
@@ -122,7 +122,20 @@ export async function launch(executable, identifier, workspace, profile) {
         if (actual === label) return page
       }
     })
-    const main = await find("main")
+    async function attach(endpoint) {
+      browser = await chromium.connectOverCDP(endpoint.href, {timeout: 12000})
+      context = browser.contexts()[0]
+      context.setDefaultTimeout(8000)
+      context.pages().forEach(watch)
+      context.on("page", watch)
+      main = await find("main")
+    }
+    async function reconnect() {
+      // Closing a CDP connection detaches Playwright from the running host.
+      await browser.close()
+      await attach(await debuggerEndpoint())
+    }
+    await attach(ws)
     let primary
     function mainHandle() {
       assert(alive())
@@ -175,7 +188,11 @@ export async function launch(executable, identifier, workspace, profile) {
         await session.detach()
       }
     }
-    return { main, start, child, context, alive, exited, mainHandle, closeMain, resizeMain, find, screenshot, dispose, issues }
+    return {
+      get main() { return main },
+      get context() { return context },
+      start, child, alive, exited, mainHandle, closeMain, resizeMain, find, screenshot, dispose, issues, reconnect,
+    }
   } catch (e) {
     await dispose()
     throw e

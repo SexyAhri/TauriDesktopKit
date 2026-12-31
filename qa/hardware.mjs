@@ -100,13 +100,19 @@ try {
     await sleep(2000)
     try {
       return ps(`$time = [DateTime]::Parse('${start}').ToLocalTime()
-      Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Power-Troubleshooter'; Id=1; StartTime=$time} -MaxEvents 1 -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.RecordId }`)
+      try {
+        Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Power-Troubleshooter'; Id=1; StartTime=$time} -MaxEvents 1 -ErrorAction Stop |
+          ForEach-Object { $_.RecordId }
+      } catch {
+        if ($_.FullyQualifiedErrorId -ne 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand') { throw }
+        exit 0
+      }`)
     } catch (error) {
       if (error.code !== "ETIMEDOUT") throw error
     }
   }, waitForOperator)
   assert(qa.alive() && qa.child.pid === host)
+  await qa.reconnect()
   assert.equal(await qa.main.locator("#scratch-text").inputValue(), draft)
   await qa.main.locator("#scratch-text").fill("")
   await qa.main.locator("#nav-general").click()
