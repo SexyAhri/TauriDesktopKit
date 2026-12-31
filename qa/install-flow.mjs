@@ -21,6 +21,10 @@ const work = process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(join(tar
 if (process.argv[2]) await mkdir(work)
 assert.equal(await realpath(work), work, "Use a real directory with no redirection")
 assert(!/["\r\n]/u.test(work), "Use a plain install path")
+// The Windows updater leaves its staging installer on disk after handoff.
+const temp = join(work, "temp")
+await mkdir(temp)
+process.env.TEMP = process.env.TMP = temp
 const build = join(work, "target")
 const installed = join(work, "installed")
 const profile = join(work, "profile")
@@ -98,8 +102,8 @@ function productVersion() {
   return ps("(Get-Item -LiteralPath " + literal(executable) + ").VersionInfo.ProductVersion")
 }
 
-const processMatch = "Get-Process -Name 'desktop-kit-demo' -ErrorAction SilentlyContinue | " +
-  "Where-Object { $_.Path -ieq " + literal(executable) + " }"
+const processMatch = "Get-Process | Where-Object { $_.ProcessName -eq 'desktop-kit-demo' -and $_.Path -ieq " +
+  literal(executable) + " }"
 const ownedWindows = () => ps(processMatch +
   " | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -ExpandProperty Id")
 const ownedProcesses = () => ps(processMatch + " | Select-Object -ExpandProperty Id")
@@ -144,6 +148,7 @@ async function uninstallIsolated() {
   }
 }
 
+let failed = false
 try {
   const installer = await withTestKey(async ({ pubkey, buildEnv, sign }) => {
     const initial = buildInstaller(initialVersion, pubkey, buildEnv)
@@ -225,8 +230,16 @@ try {
   await uninstallIsolated()
   assert.deepEqual(await readFile(preferences), saved, "Uninstall must preserve the isolated saved preferences")
   console.log("Upgraded app read the saved preferences. Uninstall removed its files and HKCU registration, keeping its data.")
+} catch (error) {
+  failed = true
+  throw error
 } finally {
   server.closeAllConnections()
   server.close()
-  await uninstallIsolated()
+  try {
+    await uninstallIsolated()
+  } catch (error) {
+    if (!failed) throw error
+    console.error("Additional failure while cleaning up the isolated installer fixture:", error)
+  }
 }

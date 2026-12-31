@@ -25,6 +25,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Prepare the Microsoft WebView2 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtime = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          function Get-WebView2RuntimeVersion {
+            foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE') {
+              $entry = Get-ItemProperty -LiteralPath "$root\Microsoft\EdgeUpdate\Clients\$runtime" -ErrorAction SilentlyContinue
+              if ($entry.pv -and [version]$entry.pv -gt [version]'0.0.0.0') { return $entry.pv }
+            }
+          }
+          if (!(Get-WebView2RuntimeVersion)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '\bO=Microsoft Corporation(?:,|$)') {
+              throw 'The WebView2 bootstrapper has no valid Microsoft signature.'
+            }
+            $process = Start-Process -FilePath $installer -ArgumentList '/silent', '/install' -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "The WebView2 bootstrapper exited $($process.ExitCode)." }
+          }
+          $installed = Get-WebView2RuntimeVersion
+          if (!$installed) { throw 'The WebView2 runtime was not registered for this runner.' }
+          Write-Host "WebView2 runtime $installed. Interactive session $([Environment]::UserInteractive), process session $([Diagnostics.Process]::GetCurrentProcess().SessionId)."
       - name: Check release policy without signing credentials
         if: matrix.suite == 'control-center'
         shell: pwsh
