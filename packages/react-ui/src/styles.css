@@ -20,7 +20,9 @@
   font-size: 12px;
   white-space: nowrap;
   border-radius: 5px;
-  transition: background .15s ease, color .15s ease;
+  transition-property: background-color, color, box-shadow;
+  transition-duration: var(--motion-duration, 150ms);
+  transition-timing-function: var(--kit-motion-ease, ease-out);
 }
 .compact .kit-segments label { min-height: 26px; }
 .kit-segments svg { width: 15px; height: 15px; }
@@ -66,6 +68,30 @@
   box-shadow: 0 12px 36px rgb(0 0 0 / 16%);
   overflow-wrap: anywhere;
 }
+.kit-dialog-shade[data-state="open"] {
+  animation: kit-overlay-enter var(--kit-motion-enter, 170ms) var(--kit-motion-ease, ease-out) backwards;
+}
+.kit-dialog-shade[data-state="closed"] {
+  animation: kit-overlay-exit var(--kit-motion-exit, 110ms) ease-in both;
+  pointer-events: none;
+}
+.kit-dialog[data-state="open"] {
+  animation: kit-dialog-enter var(--kit-motion-enter, 170ms) var(--kit-motion-ease, ease-out) backwards;
+}
+.kit-dialog[data-state="closed"] {
+  animation: kit-dialog-exit var(--kit-motion-exit, 110ms) ease-in both;
+  pointer-events: none;
+}
+@keyframes kit-overlay-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kit-overlay-exit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes kit-dialog-enter {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes kit-dialog-exit {
+  from { opacity: 1; translate: 0 0; }
+  to { opacity: 0; translate: 0 4px; }
+}
 .kit-dialog > h2 { font-size: 15px; font-weight: 600; line-height: 1.5; }
 .kit-dialog > p, .kit-dialog > [role="alert"] {
   margin: 8px 0 0;
@@ -92,7 +118,14 @@
 .kit-field-hint, .kit-field-error { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .kit-field-error, .kit-notice[data-tone="error"] { color: var(--destructive); }
 .kit-field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--destructive); }
-.kit-notice { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; max-width: 100%; }
+.kit-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  max-width: 100%;
+  animation: kit-overlay-enter var(--kit-motion-enter, 170ms) var(--kit-motion-ease, ease-out) backwards;
+}
 .kit-notice > span { min-width: 0; overflow-wrap: anywhere; }
 .kit-notice[data-tone="success"] { color: var(--success, var(--primary)); }
 .kit-notice > svg, .kit-notice button svg { width: 14px; height: 14px; flex-shrink: 0; }

@@ -30,6 +30,10 @@
   --control-height: 32px;
   --row-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
   --motion-duration: 150ms;
+  --kit-motion-enter: 170ms;
+  --kit-motion-exit: 110ms;
+  --kit-motion-layout: 200ms;
+  --kit-motion-ease: cubic-bezier(.2, .7, .2, 1);
   --radius: 0.375rem;
   --gap: 16px;
   --side: 24px;

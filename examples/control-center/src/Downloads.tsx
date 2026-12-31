@@ -113,17 +113,18 @@ export function Downloads({ active, installing }: Props) {
   const [input, setInput] = useState("")
   const [invalid, setInvalid] = useState("")
   const [confirm, setConfirm] = useState<Clear>()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [reader, setReader] = useState<Reader>()
   const [saved, setSaved] = useState(false)
   const { status, busy, running, readError, refresh, run, error, setError } = useDownloads(active)
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
-  const locked = busy || !!confirm || !!readError || !status || installing
+  const locked = busy || confirmOpen || !!readError || !status || installing
   const entries = status?.entries ?? []
 
   useEffect(() => {
-    if (!active || installing || readError) setConfirm(undefined)
+    if (!active || installing || readError) setConfirmOpen(false)
   }, [active, installing, readError])
 
   function start(repo: string, fromInput = false) {
@@ -158,7 +159,7 @@ export function Downloads({ active, installing }: Props) {
       onKeyDown={event => {
         if (event.key !== "Escape") return
         if (reader) back()
-        else if (!busy) setConfirm(undefined)
+        else if (!busy) setConfirmOpen(false)
       }}>
       <div className="download-workspace" hidden={!!reader}>
         <form className="download-bar" onSubmit={event => { event.preventDefault(); start(input.trim(), true) }}>
@@ -243,19 +244,19 @@ export function Downloads({ active, installing }: Props) {
           )}>
             <Button id="download-cache-clear" size="sm" variant="ghost"
               disabled={busy || !!readError || installing || running || !entries.some(item => item.cached)}
-              onClick={() => setConfirm("clear_download_cache")}>{t("清理缓存")}</Button>
+              onClick={() => { setConfirm("clear_download_cache"); setConfirmOpen(true) }}>{t("清理缓存")}</Button>
             <Button id="download-history-clear" size="sm" variant="ghost" disabled={busy || !!readError || installing || running || !entries.length}
-              onClick={() => setConfirm("remove_downloads")}>{t("移除记录")}</Button>
+              onClick={() => { setConfirm("remove_downloads"); setConfirmOpen(true) }}>{t("移除记录")}</Button>
         </ActionBar>
-        {confirm && <ConfirmDialog open destructive busy={busy}
+        {confirm && <ConfirmDialog open={confirmOpen} destructive busy={busy}
           title={t(confirm === "clear_download_cache" ? "清理缓存并保留记录？" : "移除全部记录及缓存？")}
           description={t(confirm === "clear_download_cache"
             ? "下次阅读时需要重新下载。已另存的文件不受影响。"
             : "本机下载记录和缓存的正文将永久移除。已另存的文件不受影响。")}
           cancelLabel={t("取消")} confirmLabel={t(confirm === "clear_download_cache" ? "清理" : "移除")}
-          onCancel={() => setConfirm(undefined)} onConfirm={async () => {
+          onCancel={() => setConfirmOpen(false)} onConfirm={async () => {
             await run(() => invoke(confirm))
-            setConfirm(undefined)
+            setConfirmOpen(false)
           }} />}
       </div>
       {reader && (

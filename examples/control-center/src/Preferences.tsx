@@ -204,6 +204,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
   const [hiding, setHiding] = useState(false)
   const [checking, setChecking] = useState(false)
   const [backup, setBackup] = useState<Backup>()
+  const [backupOpen, setBackupOpen] = useState(false)
   const [reloading, setReloading] = useState(false)
   const disabled = installing || phase !== "ready"
   const fallback = useMaterial(windows ? value.material : undefined, value.theme)
@@ -213,7 +214,10 @@ export function Preferences({ prefs, windows, installing }: Props) {
     setChecking(true)
     try {
       const found = await invoke<Backup | null>("preview_preferences")
-      if (found) setBackup(found)
+      if (found) {
+        setBackup(found)
+        setBackupOpen(true)
+      }
       else if (retry) prefs.setError("尚无设置备份")
       else {
         prefs.setError("")
@@ -334,7 +338,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
       <ConfirmDialog open={reloading} title={t("重新读取")} description={t("未保存的设置将被丢弃。")}
         cancelLabel={t("继续编辑")} confirmLabel={t("重新读取")} destructive
         onCancel={() => setReloading(false)} onConfirm={() => { setReloading(false); void prefs.load() }} />
-      {backup && <ConfirmDialog open title={t("恢复设置备份？")}
+      {backup && <ConfirmDialog open={backupOpen} title={t("恢复设置备份？")}
         description={<>
           <span className="backup-summary">{[
             t(themes.find(item => item.value === backup.value.theme)!.label),
@@ -348,7 +352,7 @@ export function Preferences({ prefs, windows, installing }: Props) {
             : dirty ? "未保存的设置会被丢弃，当前文件会保留为备份。" : "当前设置将保留为备份。")}
         </>}
         cancelLabel={t("取消")} confirmLabel={t("恢复备份")} busy={phase === "saving"}
-        onCancel={() => setBackup(undefined)} onConfirm={async () => { await prefs.restore(); setBackup(undefined) }} />}
+        onCancel={() => setBackupOpen(false)} onConfirm={async () => { await prefs.restore(); setBackupOpen(false) }} />}
     </form>
   )
 }

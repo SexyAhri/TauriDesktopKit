@@ -77,6 +77,13 @@
 .kit-window-error { color: var(--destructive); padding: 6px var(--side); border-bottom: 1px solid var(--border); }
 
 .kit-tabs { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: row; gap: 0; }
+.kit-sidebar {
+  flex: none;
+  width: var(--kit-sidebar-width, 64px);
+  overflow: clip;
+  transition: width var(--kit-motion-layout, 200ms) var(--kit-motion-ease, ease-out);
+}
+.kit-sidebar[data-collapsed] { width: 0; }
 .kit-tabs .kit-nav {
   display: flex;
   flex-direction: column;
@@ -85,7 +92,7 @@
   min-height: 0;
   justify-content: flex-start;
   overflow: auto;
-  height: auto;
+  height: 100%;
   align-items: stretch;
   align-self: stretch;
   flex: none;
@@ -93,10 +100,15 @@
   background: var(--rail);
   border-right: 1px solid var(--border);
   border-radius: 0;
+  transition:
+    visibility var(--kit-motion-layout, 200ms),
+    translate var(--kit-motion-layout, 200ms) var(--kit-motion-ease, ease-out);
 }
-.kit-tabs .kit-nav[hidden] { display: none; }
+.kit-sidebar[data-collapsed] .kit-nav { visibility: hidden; translate: -100% 0; }
 .kit-nav [role="tab"] {
-  transition-property: background-color, border-color, color;
+  transition-property: background-color, border-color, color, box-shadow, opacity;
+  transition-duration: var(--motion-duration, 150ms);
+  transition-timing-function: var(--kit-motion-ease, ease-out);
   flex: none;
   flex-direction: column;
   justify-content: center;
@@ -122,8 +134,15 @@
 .kit-nav [role="tab"]::after { display: none; }
 .kit-nav [role="tab"] span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .kit-nav [data-position="end"]:not([data-position="end"] ~ *) { margin-top: auto; }
+@media (width > 560px) {
+  .kit-sidebar[data-collapsed] .kit-nav [role="tab"] { opacity: 0; }
+}
 .kit-panel { overflow: auto; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .kit-panel[hidden], .kit-panel[data-state="inactive"] { display: none; }
+.kit-panel[data-state="active"] {
+  animation: kit-panel-enter var(--kit-motion-enter, 170ms) var(--kit-motion-ease, ease-out) backwards;
+}
+@keyframes kit-panel-enter { from { opacity: .52; } to { opacity: 1; } }
 
 .kit-action-bar {
   flex: none;
@@ -149,6 +168,8 @@
 
 @media (max-width: 560px) {
   .kit-tabs { flex-direction: column; }
+  .kit-tabs .kit-sidebar { width: 100%; transition: none; }
+  .kit-tabs .kit-sidebar .kit-nav { visibility: visible; translate: none; transition: none; }
   .kit-tabs .kit-nav {
     flex-direction: row;
     width: 100%;

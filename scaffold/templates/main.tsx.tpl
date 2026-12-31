@@ -43,7 +43,7 @@ function App() {
   const [busy, setBusy] = useState<"load" | "save" | null>("load")
   const [noteError, setNoteError] = useState("")
   const [readFailed, setReadFailed] = useState(false)
-  const [decision, setDecision] = useState<"reload" | "exit">()
+  const [decision, setDecision] = useState<{ kind: "reload" | "exit"; open: boolean }>({ kind: "reload", open: false })
   const exitRequests = useExitRequests(quit)
   const dirty = !!saved && (draft.text !== saved.text || draft.theme !== saved.theme || draft.language !== saved.language)
   const locked = !saved || readFailed || busy === "load"
@@ -81,7 +81,7 @@ function App() {
   useEffect(() => { void load() }, [])
 
   async function save() {
-    if (locked || !dirty || busy || decision) return
+    if (locked || !dirty || busy || decision.open) return
     setBusy("save")
     setNoteError("")
     try {
@@ -111,7 +111,7 @@ function App() {
   function quit() {
     if (busy === "save") return
     if (!dirty) return void exit()
-    setDecision("exit")
+    setDecision({ kind: "exit", open: true })
 // #if tray
     void invoke("reveal_editor").catch(reason => setNoteError(problem(reason)))
 // #endif
@@ -169,7 +169,7 @@ function App() {
         <label htmlFor="note"><NotebookPen aria-hidden />{t("便签")}</label>
         <Button id="reload" size="icon-sm" variant="ghost" aria-label={t("重新读取")} title={t("重新读取")}
           disabled={locked || !!busy} onClick={() => {
-            if (dirty) setDecision("reload")
+            if (dirty) setDecision({ kind: "reload", open: true })
             else void load()
           }}>
           <RotateCw aria-hidden />
@@ -215,13 +215,13 @@ function App() {
           </Button>
         )}
       </ActionBar>
-      <ConfirmDialog open={!!decision} destructive title={t(decision === "exit" ? "确定退出？" : "重新读取便签？")}
+      <ConfirmDialog open={decision.open} destructive title={t(decision.kind === "exit" ? "确定退出？" : "重新读取便签？")}
         description={t("未保存的更改将被丢弃。")} cancelLabel={t("继续编辑")}
-        confirmLabel={t(decision === "exit" ? "退出" : "重新读取")}
-        onCancel={() => setDecision(undefined)}
+        confirmLabel={t(decision.kind === "exit" ? "退出" : "重新读取")}
+        onCancel={() => setDecision({ ...decision, open: false })}
         onConfirm={() => {
-          setDecision(undefined)
-          if (decision === "exit") void exit()
+          setDecision({ ...decision, open: false })
+          if (decision.kind === "exit") void exit()
           else void load()
         }} />
     </main>

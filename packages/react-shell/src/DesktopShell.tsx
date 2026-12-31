@@ -46,6 +46,7 @@ export function DesktopShell<Key extends string>({
 }: DesktopShellProps<Key>) {
   const horizontal = useSyncExternalStore(subscribe, isNarrow)
   const [open, setOpen] = useState(defaultSidebarOpen)
+  const collapsed = !horizontal && !open
   const nav = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const action = open ? sidebarLabels.hide : sidebarLabels.show
@@ -89,14 +90,16 @@ export function DesktopShell<Key extends string>({
       {renderTitlebar(button)}
       <Tabs className="kit-tabs" value={value} onValueChange={id => onValueChange(id as Key)}
         orientation={horizontal ? "horizontal" : "vertical"}>
-        <TabsList ref={nav} id="kit-nav" className="kit-nav" aria-label={navigationLabel} hidden={!horizontal && !open}>
-          {pages.map(({ id, label, icon, position }) => (
-            <TabsTrigger key={id} id={"nav-" + id} value={id} aria-controls={"panel-" + id}
-              data-position={position} aria-label={label} title={label}>
-              {icon}<span>{label}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <div className="kit-sidebar" data-collapsed={collapsed || undefined}>
+          <TabsList ref={nav} id="kit-nav" className="kit-nav" aria-label={navigationLabel} inert={collapsed}>
+            {pages.map(({ id, label, icon, position }) => (
+              <TabsTrigger key={id} id={"nav-" + id} value={id} aria-controls={"panel-" + id}
+                data-position={position} aria-label={label} title={label}>
+                {icon}<span>{label}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
         {pages.map(({ id, keepMounted, mountOnEnter, content }) => (
           <TabsContent key={id} forceMount={keepMounted || undefined} hidden={value !== id} value={id}
             id={"panel-" + id} aria-labelledby={"nav-" + id} className="kit-panel">

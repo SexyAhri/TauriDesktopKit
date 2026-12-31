@@ -163,6 +163,10 @@
   animation: updating 1.6s ease-in-out infinite alternate;
 }
 @keyframes updating { from { transform: translateX(0); } to { transform: translateX(150%); } }
+:root[data-reduce-motion] #update-progress[data-state="indeterminate"] > * {
+  animation: none;
+  transform: translateX(75%) !important;
+}
 @media (prefers-reduced-motion: reduce) {
   #update-progress[data-state="indeterminate"] > * { animation: none; transform: translateX(75%) !important; }
 }

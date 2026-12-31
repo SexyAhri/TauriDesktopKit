@@ -15,7 +15,9 @@ export interface ConfirmDialogProps {
   error?: string
 }
 
-/** A controlled decision, also usable for native requests with no DOM trigger. */
+/** A controlled decision, also usable for native requests with no DOM trigger.
+ * Keep the component mounted and set open to false to play the exit transition.
+ */
 export function ConfirmDialog({ open, title, description, cancelLabel, confirmLabel,
   onCancel, onConfirm, destructive, busy, error }: ConfirmDialogProps) {
   const previous = useRef<HTMLElement | null>(null)
@@ -36,9 +38,9 @@ export function ConfirmDialog({ open, title, description, cancelLabel, confirmLa
           {error && <div role="alert">{error}</div>}
           <div className="kit-dialog-actions">
             <AlertDialog.Cancel asChild>
-              <Button type="button" size="sm" variant="outline" disabled={busy}>{cancelLabel}</Button>
+              <Button type="button" size="sm" variant="outline" disabled={busy || !open}>{cancelLabel}</Button>
             </AlertDialog.Cancel>
-            <Button type="button" size="sm" data-confirm="" disabled={busy}
+            <Button type="button" size="sm" data-confirm="" disabled={busy || !open}
               variant={destructive ? "destructive" : "default"} onClick={onConfirm}>
               {confirmLabel}
             </Button>
