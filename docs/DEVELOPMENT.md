@@ -100,15 +100,21 @@ git push origin "refs/tags/$tag"
 ~~~
 
 3. 标签推送触发只读检查。工作流核对清单、锁文件、内部依赖和 tgz 文件列表，从实际压缩包导出底座，逐文件与源码核对后生成 ZIP。Windows 打包先验证同版本附件，再映射编译路径、检查应用标识、版本和 NSIS 配置。Windows 测试通过后，独立发布任务才取得仓库内容写权限，复核 `SHA256SUMS.txt` 并创建 [GitHub Release](https://github.com/SexyAhri/TauriDesktopKit/releases)。不会向 npm 或 crates.io 发布。
-4. 默认提供上述四个附件和校验文件。可选更新签名另附 `latest.json` 与 `-setup.exe.sig`。请在隔离设备核对全新安装、覆盖升级、启动、用户数据和卸载。已分发的标签应保持不动。
+4. 正式仓库提供上述四个附件、校验文件、`latest.json` 与 `-setup.exe.sig`。派生仓库可只分发普通安装包。实际安装、升级、数据留存和卸载可运行下面的隔离验收。已分发的标签应保持不动。
 
 ### 启用签名更新与回滚
 
-为 `v*` 发布标签设置启用状态的 GitHub 标签规则集，禁止更新和删除标签，允许维护者创建标签。仓库变量 `DESKTOP_KIT_UPDATE_PUBLIC_KEY` 填 Tauri 公钥文件的完整文本，机密 `TAURI_SIGNING_PRIVATE_KEY` 填私钥文件内容，`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 填对应口令。普通分支、拉取请求及手动运行不签名。配置公钥后，标签未受保护、签名材料缺失或验签失败都会终止发布。未配置公钥时控制中心不包含此更新源。构建和验证步骤都不接收签名机密。该签名用于 Tauri 更新器，Windows Authenticode 需由发布者另行安排。
+为 `v*` 发布标签设置启用状态的 GitHub 标签规则集，禁止更新和删除标签，允许维护者创建标签。仓库变量 `DESKTOP_KIT_UPDATE_PUBLIC_KEY` 填 Tauri 公钥文件的完整文本，机密 `TAURI_SIGNING_PRIVATE_KEY` 填私钥文件内容，`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 填对应口令。正式仓库缺少公钥、公钥与 `.github/control-center-update.pub` 不一致或标签未受保护时，发布检查会在打包前失败。发布任务也会检查签名附件齐全，避免让最新发行版缺少已安装客户端读取的更新清单。普通分支、拉取请求及手动运行不签名。构建和验签步骤都不接收 Tauri 签名机密。
 
 v2.0.1 是控制中心首次启用线上更新的版本。使用 v2.0.0 或更早版本时，请从 Release 手动安装一次新版本。之后在「关于」中选择手动检查、启动时检查或启动时检查并下载，安装始终需要确认。发布者应单独保管签名私钥及口令的备份。已安装的应用继续用内置公钥验签，直接更换仓库密钥会使现有客户端拒绝新签名。
 
 更新源是当前仓库 `releases/latest/download/latest.json`，安装包指向特定版本。自有产品应使用自己的发布源和密钥。若已发布版本出现回归，先停止提供问题包，基于最近验证通过的代码保留必要的数据兼容迁移，使用**高于已分发版本**的修订号重新构建和签名。验证从问题版本与上一稳定版本升级时均保留数据，再发布修复版。离线已缓存的问题包仍需用户主动放弃，撤下线上清单不会撤销本地有效签名。不要重写标签、覆盖同版本包、允许降级或跳过验签。
+
+### Windows 代码签名
+
+Windows Authenticode 使用受信任的代码签名证书，与 Tauri 更新验签使用的密钥分别管理。启用时将证书指纹填入 `DESKTOP_KIT_AUTHENTICODE_THUMBPRINT`，将支持 RFC 3161 的 HTTPS 时间戳地址填入 `DESKTOP_KIT_AUTHENTICODE_TIMESTAMP_URL`。在临时 GitHub Windows runner 上使用可导入 PFX 时，将其 Base64 内容和口令分别存为 `DESKTOP_KIT_AUTHENTICODE_PFX_BASE64` 和 `DESKTOP_KIT_AUTHENTICODE_PFX_PASSWORD` 两个仓库机密。不可导出的证书需由它所在的签名环境提供，不要导出或提交私钥。
+
+流水线先验证两份 Windows 文件的构建摘要，再用 SignTool 签名和请求时间戳。Windows 确认证书指纹、信任链和时间戳后才替换校验和，最后从签名后的安装包生成 Tauri 更新签名。`DESKTOP_KIT_AUTHENTICODE_THUMBPRINT` 尚未配置时跳过 Windows 代码签名，正式 Tauri 更新签名仍为必需项。
 
 ## 实机验收
 
@@ -120,8 +126,11 @@ $qa = Join-Path $env:TEMP ("desktop-qa-" + [guid]::NewGuid())
 ./qa/check-performance.ps1 -Results "$qa/performance" -Starts 5 -Cycles 24 -Minutes 35 -Rebuilds 14
 ~~~
 
+在已安装 WebView2 的交互式 Windows 桌面执行 `node qa/install-flow.mjs`，可以用两个一次性版本测试真实的 NSIS 安装与升级。这个用例使用独立应用标识、安装目录、配置和测试密钥。它保存偏好，通过应用内更新下载、验签、移交安装并验证自动重启，然后执行卸载并核对数据仍在。回环更新源仅用于调试测试。正式应用继续使用 HTTPS 更新源。
+
 - `check-center.ps1` 验证布局恢复、浅深色、窗口授权、外观同步、过期销毁、首次下载及中断恢复。`center.mjs` 从侧栏快捷键切换到窄窗横向导航，再返回桌面宽度，核对焦点、编辑区宽度、草稿和取消退出。焦点模拟会改变 WebView2 的页面可见性，`visibility.mjs` 使用独立调试连接检查真实的 `document.hidden`、时钟不抢焦点和快速唤醒。
 - `motion.mjs` 由控制中心检查调用。它采集侧栏过渡期间的实际宽度与边缘位置，验证快速折返、折叠后的焦点、宽窄窗切页、确认框开合和退出取消后的草稿。分别用应用的减弱动效开关和 WebView2 的系统偏好模拟验证瞬时收起，保留 Radix 卸载所需的动画结束事件。
+- 多显示器环境下，控制中心检查会把测试窗口移到每个显示器并移回原屏，等待 WebView2 更新缩放并核对窗口大小仍在工作区内。结果会记录各屏缩放。同缩放设备无法验证混合 DPI，实际拔屏和休眠恢复应在隔离设备单独进行。
 - `settings.mjs` 由控制中心检查调用，仅在新建的测试配置中写入旧版、外部修改、损坏和高版本数据。检查读取不会改写旧文件，保存后按顺序迁移，备份在确认前变化时拒绝恢复，损坏原件逐字节保留，高版本不能恢复覆盖。不要将测试脚本指向用户数据目录。
 - `check-performance.ps1` 复制优化版程序，在新目录中启动。`Starts` 指独立进程次数，首个使用新的应用与 WebView2 配置，未清空系统缓存。`Cycles` 快速开关记录窗和时钟，`Minutes` 每分钟采样、每五分钟重建，`Rebuilds` 每次等两窗过期销毁后再开。后两项默认为 0。短测约一分钟，以上长测需预留约 45 分钟及编译时间。只使用测试配置，不在此过程中采样声音、改音量、触碰剪贴板或切换登录启动。
 - `samples.jsonl` 保留已完成轮次，`performance.json` 在所有启动、草稿和退出检查通过后生成。首屏时间含进程启动、调试连接及等待可用控件后两帧。切页时间从点击到目标可用后的下一帧。JS 和 CSS 记录解压后的资源字节。不同窗口可能共用缓存，不应将各窗资源量直接相加。
